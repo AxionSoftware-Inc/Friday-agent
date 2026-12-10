@@ -1,0 +1,5 @@
+server/agent.db*
+server/.env
+*.log
+__pycache__/
+*.py[cod]

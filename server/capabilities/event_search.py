@@ -1,19 +1,15 @@
-from capabilities.base import Capability, CapabilityResult
-from capabilities.web_search import call_gemini
+from capabilities.base import Capability
+from capabilities.deep_search import run_deep_search
 
 
 class EventSearchCapability(Capability):
     name = 'event_search'
     label = 'Tadbirlar va konferensiyalar'
-    description = 'Konferensiya, kurs, grant va tadbirlarni sana va ro‘yxatdan o‘tish havolasi bilan topadi.'
+    description = 'Konferensiya, kurs, grant va tadbirlarni turli manbalardan topadi.'
 
-    def run(self, query: str) -> CapabilityResult:
-        prompt = (
-            'Quyidagi mavzu va hududga mos keladigan yaqinlashayotgan konferensiya, '
-            'seminar, kurs, grant yoki tadbirlarni internetdan qidiring. 3-7 ta natijani '
-            'bering: nomi, tashkilotchi, sana, shahar yoki onlayn format, narxi bo‘lsa '
-            'narxi va ro‘yxatdan o‘tish havolasi. O‘tib ketgan tadbirlarni qo‘shmang. '
-            'Faqat tasdiqlangan manbalarga tayaning. O‘zbek tilida yozing. So‘rov: ' + query
+    def run(self, query: str):
+        return run_deep_search(
+            query,
+            'yaqinlashayotgan, hali o‘tib ketmagan mos tadbir, konferensiya, kurs yoki grantlarni topish',
+            'nomi, tashkilotchi, sana, joy yoki onlayn format, narxi, deadline va ro‘yxatdan o‘tish havolasi',
         )
-        summary, sources = call_gemini(prompt, use_search=True)
-        return CapabilityResult(summary=summary, sources=sources)

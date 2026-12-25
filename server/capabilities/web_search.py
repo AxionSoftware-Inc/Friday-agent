@@ -49,11 +49,10 @@ class WebSearchCapability(Capability):
     description = 'Google Search orqali eng so‘nggi maʼlumotlarni manbalari bilan topadi.'
 
     def run(self, query: str) -> CapabilityResult:
-        prompt = (
-            'Internetdan foydalanuvchi uchun hozirgi mos maʼlumotlarni qidiring. '
-            'Faqat manbalarga asoslaning, uydirmang. Oʻzbek tilida qisqa tushuntiring. '
-            'Har bir natija uchun sana, narx yoki joyni faqat tasdiqlansa ayting. '
-            'Mos natija topilmasa aniq ayting. Topshiriq: ' + query
+        from capabilities.deep_search import run_deep_search
+
+        return run_deep_search(
+            query,
+            'foydalanuvchining so‘roviga amaliy va hozirgi javob beradigan maʼlumotlarni topish',
+            'asosiy faktlar, sana yoki narx bo‘lsa u, manba nomi va bevosita havola',
         )
-        summary, sources = call_gemini(prompt, use_search=True)
-        return CapabilityResult(summary=summary, sources=sources)

@@ -1,20 +1,15 @@
-from capabilities.base import Capability, CapabilityResult
-from capabilities.web_search import call_gemini
+from capabilities.base import Capability
+from capabilities.deep_search import run_deep_search
 
 
 class MarketSearchCapability(Capability):
     name = 'market_search'
-    label = 'OLX / do‘kon qidiruvi'
-    description = 'OLX va onlayn do‘konlardan aniq mahsulot, narx va havolalarni qidiradi.'
+    label = 'Mahsulot qidiruvi'
+    description = 'Mahsulot va xizmatlarni turli bozorlar hamda do‘konlardan taqqoslaydi.'
 
-    def run(self, query: str) -> CapabilityResult:
-        prompt = (
-            'OLX Uzbekistan va boshqa ishonchli mahalliy onlayn do‘konlardan quyidagi '
-            'mahsulotni qidiring. Foydalanuvchi aniq sayt aytsa, o‘sha saytni birinchi '
-            'o‘ringa qo‘ying. 3-7 ta eng mos variantni qisqa ro‘yxat qiling: mahsulot, '
-            'narx va valyuta, holati, joylashuvi, e’lon sanasi va to‘g‘ridan-to‘g‘ri '
-            'havolasi. Faqat manbada bor ma’lumotni yozing, narx yoki havolani '
-            'uydirmang. O‘zbek tilida yozing. So‘rov: ' + query
+    def run(self, query: str):
+        return run_deep_search(
+            query,
+            'foydalanuvchi izlayotgan mahsulot yoki xizmatning amaldagi mos variantlarini topish',
+            'nomi, sotuvchi yoki do‘kon, narx va valyuta, holati, joylashuvi, mavjudligi, sana va bevosita havola',
         )
-        summary, sources = call_gemini(prompt, use_search=True)
-        return CapabilityResult(summary=summary, sources=sources)

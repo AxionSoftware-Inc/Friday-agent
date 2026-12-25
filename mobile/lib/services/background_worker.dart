@@ -27,11 +27,12 @@ void callbackDispatcher() {
       if (fresh.isNotEmpty) {
         await initNotices();
         final latest = fresh.first;
+        final changed = latest['change_type'] == 'updated';
         await notices.show(
           id: (latest['id'] as int?) ?? 1,
-          title: 'Friday: yangi natija',
+          title: changed ? 'Friday: natija yangilandi' : 'Friday: yangi natija',
           body: fresh.length == 1
-              ? '${latest['query']} bo‘yicha yangi ma’lumot topildi'
+              ? '${latest['query']} bo‘yicha ${changed ? 'o‘zgargan yangi' : 'yangi'} ma’lumot topildi'
               : '${fresh.length} ta task bo‘yicha yangi ma’lumot topildi',
           notificationDetails: const NotificationDetails(
             android: AndroidNotificationDetails(

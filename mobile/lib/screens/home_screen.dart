@@ -6,27 +6,40 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../services/api_client.dart';
+import '../theme/app_theme.dart';
 
 class _ChatMessage {
   _ChatMessage({
     required this.user,
     required this.text,
     this.sources = const [],
+    this.automation,
+    this.visual,
   });
   final bool user;
   final String text;
   final List<dynamic> sources;
+  Map<String, dynamic>? automation;
+  Map<String, dynamic>? visual;
 
   Map<String, dynamic> toJson() => {
     'user': user,
     'text': text,
     'sources': sources,
+    if (automation != null) 'automation': automation,
+    if (visual != null) 'visual': visual,
   };
 
   factory _ChatMessage.fromJson(Map<String, dynamic> json) => _ChatMessage(
     user: json['user'] == true,
     text: '${json['text'] ?? ''}',
     sources: (json['sources'] as List?)?.toList() ?? const [],
+    automation: json['automation'] is Map
+        ? Map<String, dynamic>.from(json['automation'] as Map)
+        : null,
+    visual: json['visual'] is Map
+        ? Map<String, dynamic>.from(json['visual'] as Map)
+        : null,
   );
 }
 
@@ -59,6 +72,43 @@ class _ChatSession {
   );
 }
 
+class _AnimatedMessage extends StatefulWidget {
+  const _AnimatedMessage({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  State<_AnimatedMessage> createState() => _AnimatedMessageState();
+}
+
+class _AnimatedMessageState extends State<_AnimatedMessage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController controller = AnimationController(
+    vsync: this,
+    duration: AppMotion.normal,
+  )..forward();
+  late final Animation<double> opacity = CurvedAnimation(
+    parent: controller,
+    curve: AppMotion.curve,
+  );
+  late final Animation<Offset> slide = Tween<Offset>(
+    begin: const Offset(0, .06),
+    end: Offset.zero,
+  ).animate(CurvedAnimation(parent: controller, curve: AppMotion.curve));
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: opacity,
+    child: SlideTransition(position: slide, child: widget.child),
+  );
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -66,10 +116,11 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const ink = Color(0xff172033);
-  static const muted = Color(0xff738096);
-  static const violet = Color(0xff6758e8);
-  static const canvas = Color(0xfff7f8fc);
+  // Compatibility aliases keep this screen readable; values live in AppTheme.
+  static const ink = AppColors.ink;
+  static const muted = AppColors.muted;
+  static const violet = AppColors.violet;
+  static const canvas = AppColors.canvas;
 
   final composer = TextEditingController();
   List<_ChatSession> chats = [];
@@ -198,6 +249,12 @@ class _HomeScreenState extends State<HomeScreen> {
             user: false,
             text: '${answer['summary'] ?? 'Javob olinmadi'}',
             sources: (answer['sources'] as List?)?.toList() ?? const [],
+            automation: answer['automation'] is Map
+                ? Map<String, dynamic>.from(answer['automation'] as Map)
+                : null,
+            visual: answer['visual'] is Map
+                ? Map<String, dynamic>.from(answer['visual'] as Map)
+                : null,
           ),
         );
         sending = false;
@@ -353,7 +410,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         itemBuilder: (_, index) {
                           final item = memory[index];
                           return ListTile(
-                            tileColor: canvas,
+                            tileColor: AppColors.canvas,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
@@ -542,7 +599,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           final task = tasks[index];
                           final active = task['active'] == 1;
                           return ListTile(
-                            tileColor: canvas,
+                            tileColor: AppColors.canvas,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
@@ -652,19 +709,26 @@ class _HomeScreenState extends State<HomeScreen> {
     height: small ? 30 : 38,
     decoration: BoxDecoration(
       gradient: const LinearGradient(
-        colors: [Color(0xff7566f5), Color(0xff4b9df8)],
+        colors: [AppColors.avatarStart, AppColors.avatarEnd],
       ),
       borderRadius: BorderRadius.circular(small ? 10 : 12),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.violet.withValues(alpha: .18),
+          blurRadius: small ? 8 : 14,
+          offset: const Offset(0, 5),
+        ),
+      ],
     ),
     child: Icon(
       Icons.auto_awesome_rounded,
-      color: Colors.white,
+      color: AppColors.white,
       size: small ? 16 : 20,
     ),
   );
 
   Widget _chatSidebar() => Container(
-    color: Colors.white,
+    color: AppColors.white,
     padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -692,7 +756,7 @@ class _HomeScreenState extends State<HomeScreen> {
             label: const Text('Yangi chat'),
             style: FilledButton.styleFrom(
               backgroundColor: violet,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.white,
               padding: const EdgeInsets.symmetric(vertical: 13),
             ),
           ),
@@ -714,31 +778,37 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ListView.separated(
             itemCount: chats.length,
             separatorBuilder: (_, __) => const SizedBox(height: 2),
-            itemBuilder: (_, index) => ListTile(
-              dense: true,
-              selected: index == selectedChat,
-              selectedTileColor: const Color(0xffeeeaff),
-              shape: RoundedRectangleBorder(
+            itemBuilder: (_, index) => AnimatedContainer(
+              duration: AppMotion.fast,
+              curve: AppMotion.curve,
+              decoration: BoxDecoration(
+                color: index == selectedChat ? AppColors.violetSoft : null,
                 borderRadius: BorderRadius.circular(12),
               ),
-              leading: Icon(
-                Icons.chat_bubble_outline_rounded,
-                size: 18,
-                color: index == selectedChat ? violet : muted,
-              ),
-              title: Text(
-                chats[index].title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: index == selectedChat
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                  color: ink,
+              child: ListTile(
+                dense: true,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
+                leading: Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 18,
+                  color: index == selectedChat ? violet : muted,
+                ),
+                title: Text(
+                  chats[index].title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: index == selectedChat
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: ink,
+                  ),
+                ),
+                onTap: () => _selectChat(index),
               ),
-              onTap: () => _selectChat(index),
             ),
           ),
         ),
@@ -772,7 +842,7 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   Widget _settingsSidebar() => Container(
-    color: Colors.white,
+    color: AppColors.white,
     padding: const EdgeInsets.fromLTRB(14, 22, 14, 14),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -828,7 +898,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           child: const Row(
             children: [
-              Icon(Icons.circle, color: Color(0xff22b892), size: 9),
+              Icon(Icons.circle, color: AppColors.mint, size: 9),
               SizedBox(width: 8),
               Text(
                 'Agent faol',
@@ -856,7 +926,7 @@ class _HomeScreenState extends State<HomeScreen> {
       width: 36,
       height: 36,
       decoration: BoxDecoration(
-        color: const Color(0xffeeeaff),
+        color: AppColors.violetSoft,
         borderRadius: BorderRadius.circular(11),
       ),
       child: Icon(icon, color: violet, size: 19),
@@ -877,87 +947,114 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   Widget _welcome() => Expanded(
-    child: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(22, 28, 22, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _avatar(),
-            const SizedBox(height: 16),
-            const Text(
-              'Bugun qanday yordam beray?',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: ink,
+    child: TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: AppMotion.slow,
+      curve: AppMotion.curve,
+      builder: (context, value, child) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, 18 * (1 - value)),
+          child: child,
+        ),
+      ),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 28, 22, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _avatar(),
+              const SizedBox(height: 16),
+              const Text(
+                'Bugun qanday yordam beray?',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: ink,
+                ),
               ),
-            ),
-            const SizedBox(height: 7),
-            const Text(
-              'Savol bering yoki yangi doimiy task haqida ayting.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: muted),
-            ),
-            const SizedBox(height: 24),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 9,
-              runSpacing: 9,
-              children: [
-                _suggestion(
-                  Icons.work_outline_rounded,
-                  'Menga mos ishlarni top',
-                  'Tajriba va ko‘nikmalarimga mos yangi ishlarni top',
-                ),
-                _suggestion(
-                  Icons.shopping_bag_outlined,
-                  'Mahsulot qidir',
-                  'OLX va do‘konlardan arzon, yaxshi noutbuk top',
-                ),
-                _suggestion(
-                  Icons.event_outlined,
-                  'Konferensiya qidir',
-                  'Toshkentdagi yaqin AI konferensiyalarini top',
-                ),
-              ],
-            ),
-          ],
+              const SizedBox(height: 7),
+              const Text(
+                'Savol bering yoki yangi doimiy task haqida ayting.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: muted),
+              ),
+              const SizedBox(height: 24),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 9,
+                runSpacing: 9,
+                children: [
+                  _suggestion(
+                    Icons.work_outline_rounded,
+                    'Menga mos ishlarni top',
+                    'Tajriba va ko‘nikmalarimga mos yangi ishlarni top',
+                  ),
+                  _suggestion(
+                    Icons.shopping_bag_outlined,
+                    'Mahsulot qidir',
+                    'OLX va do‘konlardan arzon, yaxshi noutbuk top',
+                  ),
+                  _suggestion(
+                    Icons.event_outlined,
+                    'Konferensiya qidir',
+                    'Toshkentdagi yaqin AI konferensiyalarini top',
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     ),
   );
 
-  Widget _suggestion(IconData icon, String title, String prompt) => InkWell(
-    onTap: () => _send(prompt),
-    borderRadius: BorderRadius.circular(15),
-    child: Container(
-      constraints: const BoxConstraints(maxWidth: 215),
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: const Color(0xffe5e7ef)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: violet, size: 19),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: ink,
-              ),
+  Widget _suggestion(IconData icon, String title, String prompt) =>
+      TweenAnimationBuilder<double>(
+        tween: Tween(begin: .94, end: 1),
+        duration: AppMotion.slow,
+        curve: AppMotion.curve,
+        builder: (context, scale, child) =>
+            Transform.scale(scale: scale, child: child),
+        child: InkWell(
+          onTap: () => _send(prompt),
+          borderRadius: BorderRadius.circular(15),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 215),
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: AppColors.chipBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.ink.withValues(alpha: .035),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: violet, size: 19),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: ink,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
 
   Widget _messageBubble(_ChatMessage message) {
     final isUser = message.user;
@@ -974,16 +1071,14 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
               decoration: BoxDecoration(
-                color: isUser ? violet : Colors.white,
+                color: isUser ? violet : AppColors.white,
                 borderRadius: BorderRadius.only(
                   topLeft: const Radius.circular(18),
                   topRight: const Radius.circular(18),
                   bottomLeft: Radius.circular(isUser ? 18 : 4),
                   bottomRight: Radius.circular(isUser ? 4 : 18),
                 ),
-                border: isUser
-                    ? null
-                    : Border.all(color: const Color(0xffe8eaf1)),
+                border: isUser ? null : Border.all(color: AppColors.line),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -991,7 +1086,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(
                     message.text,
                     style: TextStyle(
-                      color: isUser ? Colors.white : ink,
+                      color: isUser ? AppColors.white : ink,
                       height: 1.45,
                       fontSize: 14,
                     ),
@@ -1019,6 +1114,28 @@ class _HomeScreenState extends State<HomeScreen> {
                           .toList(),
                     ),
                   ],
+                  if (!isUser && message.visual != null)
+                    ..._visualBlocks(
+                      message.visual!,
+                      message.sources.isNotEmpty,
+                    ),
+                  if (!isUser && message.automation != null) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () => _confirmMonitoring(message),
+                      icon: const Icon(Icons.schedule_rounded, size: 17),
+                      label: Text(
+                        '${message.automation!['label'] ?? 'Monitoring yaratish'}',
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: violet,
+                        side: const BorderSide(color: AppColors.violet),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.md),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1026,6 +1143,188 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
+  }
+
+  List<Widget> _visualBlocks(Map<String, dynamic> visual, bool hasSources) {
+    final blocks =
+        (visual['blocks'] as List?)?.whereType<Map>().toList() ?? const [];
+    final widgets = <Widget>[];
+    for (final raw in blocks) {
+      final block = Map<String, dynamic>.from(raw);
+      final type = block['type'];
+      if (type == 'table') {
+        final rows =
+            (block['rows'] as List?)?.whereType<Map>().toList() ?? const [];
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.canvas,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: AppColors.chipBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${block['title'] ?? 'Natijalar'}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  ...rows.take(7).map((rawRow) {
+                    final cells =
+                        (rawRow['cells'] as List?)
+                            ?.map((cell) => '$cell')
+                            .toList() ??
+                        const <String>[];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: Text(
+                              cells.isNotEmpty ? cells[0] : 'Manba',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: ink,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              cells.length > 1 ? cells[1] : '',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+        );
+      } else if (type == 'video') {
+        final items =
+            (block['items'] as List?)?.whereType<Map>().toList() ?? const [];
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: items.take(4).map((rawItem) {
+                final item = Map<String, dynamic>.from(rawItem);
+                return ActionChip(
+                  avatar: const Icon(
+                    Icons.play_circle_outline_rounded,
+                    size: 17,
+                    color: violet,
+                  ),
+                  label: Text(
+                    '${item['title'] ?? 'Video'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  onPressed: () => _openUrl('${item['url'] ?? ''}'),
+                );
+              }).toList(),
+            ),
+          ),
+        );
+      } else if (type == 'links' && !hasSources) {
+        final items =
+            (block['items'] as List?)?.whereType<Map>().toList() ?? const [];
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: items.take(6).map((rawItem) {
+                final item = Map<String, dynamic>.from(rawItem);
+                return ActionChip(
+                  avatar: const Icon(Icons.link_rounded, size: 14),
+                  label: Text(
+                    '${item['title'] ?? 'Manba'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  onPressed: () => _openUrl('${item['url'] ?? ''}'),
+                );
+              }).toList(),
+            ),
+          ),
+        );
+      }
+    }
+    return widgets;
+  }
+
+  Future<void> _confirmMonitoring(_ChatMessage message) async {
+    final plan = message.automation;
+    if (plan == null) return;
+    final query = '${plan['query'] ?? ''}'.trim();
+    final capability = '${plan['capability'] ?? 'auto'}';
+    final interval = (plan['interval_hours'] as num?)?.toInt() ?? 24;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Monitoring yaratilsinmi?'),
+        content: Text(
+          'Friday bu so‘rovni har $interval soatda qayta bajaradi va yangi natija chiqsa xabar beradi:\n\n$query',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Tasdiqlash'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || query.length < 3) return;
+    try {
+      await ApiClient.createTask(query, interval, capability: capability);
+      if (!mounted) return;
+      setState(() => message.automation = null);
+      await _saveChats();
+      await refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Monitoring task yaratildi')),
+        );
+      }
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
+    }
   }
 
   Future<void> _openUrl(String url) async {
@@ -1039,9 +1338,9 @@ class _HomeScreenState extends State<HomeScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.white,
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0xffe1e4ed)),
+          border: Border.all(color: AppColors.border),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: .035),
@@ -1072,19 +1371,29 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.only(right: 6, bottom: 6),
               child: IconButton.filled(
                 onPressed: sending ? null : () => _send(),
-                icon: sending
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
+                icon: AnimatedSwitcher(
+                  duration: AppMotion.fast,
+                  transitionBuilder: (child, animation) =>
+                      ScaleTransition(scale: animation, child: child),
+                  child: sending
+                      ? const SizedBox(
+                          key: ValueKey('sending'),
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.white,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.arrow_upward_rounded,
+                          key: ValueKey('send'),
+                          size: 19,
                         ),
-                      )
-                    : const Icon(Icons.arrow_upward_rounded, size: 19),
+                ),
                 style: IconButton.styleFrom(
                   backgroundColor: violet,
-                  foregroundColor: Colors.white,
+                  foregroundColor: AppColors.white,
                 ),
               ),
             ),
@@ -1100,8 +1409,8 @@ class _HomeScreenState extends State<HomeScreen> {
         height: 64,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(bottom: BorderSide(color: Color(0xffe9ebf2))),
+          color: AppColors.white,
+          border: Border(bottom: BorderSide(color: AppColors.line)),
         ),
         child: Row(
           children: [
@@ -1113,11 +1422,28 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             Expanded(
-              child: Text(
-                current.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700, color: ink),
+              child: AnimatedSwitcher(
+                duration: AppMotion.normal,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, .15),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: Text(
+                  current.title,
+                  key: ValueKey(current.id),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: ink,
+                  ),
+                ),
               ),
             ),
             if (loading)
@@ -1139,12 +1465,12 @@ class _HomeScreenState extends State<HomeScreen> {
       if (error != null)
         Container(
           width: double.infinity,
-          color: const Color(0xffffeef0),
+          color: AppColors.dangerSoft,
           padding: const EdgeInsets.all(10),
           child: Text(
             error!,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xffb63c4d), fontSize: 12),
+            style: const TextStyle(color: AppColors.danger, fontSize: 12),
           ),
         ),
       if (current.messages.isEmpty)
@@ -1154,7 +1480,12 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ListView.builder(
             padding: const EdgeInsets.symmetric(vertical: 14),
             itemCount: current.messages.length,
-            itemBuilder: (_, index) => _messageBubble(current.messages[index]),
+            itemBuilder: (_, index) => _AnimatedMessage(
+              key: ValueKey(
+                '${current.id}-${current.messages[index].text}-$index',
+              ),
+              child: _messageBubble(current.messages[index]),
+            ),
           ),
         ),
       _composer(),

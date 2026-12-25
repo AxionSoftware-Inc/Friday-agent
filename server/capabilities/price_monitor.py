@@ -1,19 +1,15 @@
-from capabilities.base import Capability, CapabilityResult
-from capabilities.web_search import call_gemini
+from capabilities.base import Capability
+from capabilities.deep_search import run_deep_search
 
 
 class PriceMonitorCapability(Capability):
     name = 'price_monitor'
     label = 'Narx kuzatuvi'
-    description = 'Mahsulot yoki xizmat narxlarini, chegirmalar va mavjudligini kuzatadi.'
+    description = 'Mahsulot yoki xizmat narxlari, chegirmalar va mavjudligini kuzatadi.'
 
-    def run(self, query: str) -> CapabilityResult:
-        prompt = (
-            'Foydalanuvchi uchun quyidagi mahsulot yoki xizmatning hozirgi narxlari, '
-            'chegirmalari va qayerda sotilayotganini internetdan qidiring. '
-            'Narxlarni aniq valyuta bilan (so‘m, USD va h.k.) va do‘kon nomini ko‘rsating. '
-            'Faqat tasdiqlangan manbalarga asoslaning, oʻzbek tilida qisqa yozing. '
-            'So‘rov: ' + query
+    def run(self, query: str):
+        return run_deep_search(
+            query,
+            'mahsulot yoki xizmatning hozirgi narxlari, chegirmalari va mavjudligini turli sotuvchilarda solishtirish',
+            'sotuvchi, narx va valyuta, chegirma, mavjudlik, yangilangan sana va bevosita havola',
         )
-        summary, sources = call_gemini(prompt, use_search=True)
-        return CapabilityResult(summary=summary, sources=sources)

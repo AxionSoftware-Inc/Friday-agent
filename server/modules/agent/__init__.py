@@ -1,3 +1,3 @@
-from .router import resolve_capability
+from .router import monitoring_plan, plan_request, resolve_capability
 
-__all__ = ['resolve_capability']
+__all__ = ['monitoring_plan', 'plan_request', 'resolve_capability']

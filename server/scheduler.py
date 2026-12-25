@@ -9,6 +9,7 @@ import db
 from capabilities.base import CapabilityResult
 from modules.cache import get_cached, put_cached
 from modules.agent import resolve_capability
+from modules.discovery import append_seen_context, remember_sources, unseen_sources
 from modules.memory import get_context
 from modules.tools import execute
 from modules.usage import estimate_tokens, record_usage
@@ -55,7 +56,7 @@ def run_task(task_id: int) -> None:
         if not claimed:
             return
         task, run_id = claimed
-        context = get_context(task['owner'])
+        context = append_seen_context(task_id, get_context(task['owner']))
         resolved = resolve_capability(task['query'], task['capability'])
         cache_hit = False
         try:
@@ -71,12 +72,33 @@ def run_task(task_id: int) -> None:
                     max(60, config.CACHE_TTL_SECONDS),
                 )
             summary, sources = result.summary, result.sources
+            fresh_sources = unseen_sources(task_id, sources)
+            remember_sources(task_id, sources)
             fingerprint = _fingerprint(summary, sources)
             now = time.time()
             with db.db() as connection:
+                previous = connection.execute(
+                    'SELECT id,fingerprint,summary,sources FROM results WHERE task_id=? ORDER BY id DESC LIMIT 1',
+                    (task_id,),
+                ).fetchone()
+                # A recurring search may rediscover the same URLs. Keep the prior result
+                # as the canonical fingerprint so unchanged listings do not create a new
+                # notification or consume another result row.
+                if previous:
+                    if fresh_sources:
+                        # Keep the notification focused on genuinely new listings;
+                        # previously reviewed URLs remain in task_sources only.
+                        sources = fresh_sources
+                        fingerprint = _fingerprint(summary, sources)
+                    else:
+                        summary = previous['summary']
+                        sources = json.loads(previous['sources'])
+                        fingerprint = previous['fingerprint']
+                unchanged = bool(previous and previous['fingerprint'] == fingerprint)
+                change_type = 'new' if not previous else ('unchanged' if unchanged else 'updated')
                 cursor = connection.execute(
-                    'INSERT OR IGNORE INTO results(task_id,owner,summary,sources,fingerprint,created) VALUES(?,?,?,?,?,?)',
-                    (task_id, task['owner'], summary, json.dumps(sources, ensure_ascii=False), fingerprint, now),
+                    'INSERT OR IGNORE INTO results(task_id,owner,summary,sources,fingerprint,change_type,created) VALUES(?,?,?,?,?,?,?)',
+                    (task_id, task['owner'], summary, json.dumps(sources, ensure_ascii=False), fingerprint, change_type, now),
                 )
                 result_id = cursor.lastrowid or None
                 if result_id is None:
@@ -90,7 +112,7 @@ def run_task(task_id: int) -> None:
                 )
                 connection.execute(
                     'UPDATE runs SET finished=?,status=?,result_id=?,prompt_tokens=?,output_tokens=?,cache_hit=? WHERE id=?',
-                    (now, 'cached' if cache_hit else 'success', result_id,
+                    (now, 'unchanged' if unchanged else ('cached' if cache_hit else 'success'), result_id,
                      estimate_tokens(task['query'] + context), estimate_tokens(summary), int(cache_hit), run_id),
                 )
             record_usage(

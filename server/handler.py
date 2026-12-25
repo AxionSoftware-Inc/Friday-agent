@@ -55,7 +55,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == 'GET' and path == ['results']:
             with db.db() as c:
                 rows = c.execute(
-                    'SELECT results.id,task_id,query,tasks.capability,summary,sources,created '
+                    'SELECT results.id,task_id,query,tasks.capability,summary,sources,change_type,created '
                     'FROM results JOIN tasks ON tasks.id=results.task_id '
                     'WHERE results.owner=? ORDER BY results.id DESC LIMIT 100',
                     (owner,),
@@ -70,12 +70,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == 'GET' and path == ['notifications']:
             with db.db() as c:
                 rows = c.execute(
-                    'SELECT results.id,task_id,query,tasks.capability,summary,sources,created '
+                    'SELECT results.id,task_id,query,tasks.capability,summary,sources,change_type,created '
                     'FROM results JOIN tasks ON tasks.id=results.task_id '
                     'WHERE results.owner=? ORDER BY results.id DESC LIMIT 100',
                     (owner,),
                 ).fetchall()
-            return self.respond(200, [result_event(dict(row)) for row in rows])
+            events = []
+            for row in rows:
+                item = dict(row)
+                item['sources'] = json.loads(item.get('sources') or '[]')
+                events.append(result_event(item))
+            return self.respond(200, events)
 
         if self.command == 'GET' and path == ['memory']:
             return self.respond(200, list_memory(owner))

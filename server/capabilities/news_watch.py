@@ -1,19 +1,15 @@
-from capabilities.base import Capability, CapabilityResult
-from capabilities.web_search import call_gemini
+from capabilities.base import Capability
+from capabilities.deep_search import run_deep_search
 
 
 class NewsWatchCapability(Capability):
     name = 'news_watch'
     label = 'Yangiliklar kuzatuvi'
-    description = 'Tanlangan mavzu bo‘yicha yangi va muhim xabarlarni kuzatadi.'
+    description = 'Tanlangan mavzu bo‘yicha yangi va muhim xabarlarni turli manbalardan kuzatadi.'
 
-    def run(self, query: str) -> CapabilityResult:
-        prompt = (
-            'Quyidagi mavzu bo‘yicha so‘nggi muhim yangiliklarni qidiring. Yangi '
-            'ma’lumotlarni eski xabarlardan ajrating, voqea sanasini ko‘rsating va '
-            'har bir bandga manba havolasini bering. Mish-mish yoki tasdiqlanmagan '
-            'xabarlarni aniq belgilamasdan qo‘shmang. 3-5 ta qisqa bandda o‘zbekcha '
-            'xulosa qiling. Mavzu: ' + query
+    def run(self, query: str):
+        return run_deep_search(
+            query,
+            'eng so‘nggi, muhim va tasdiqlangan yangiliklarni topish, eski xabarlarni yangi xabarlardan ajratish',
+            'voqea sanasi, qisqa mazmun, taʼsir yoki ahamiyat, ishonchli manba va havola',
         )
-        summary, sources = call_gemini(prompt, use_search=True)
-        return CapabilityResult(summary=summary, sources=sources)

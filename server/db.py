@@ -37,6 +37,7 @@ def initialize():
             summary TEXT NOT NULL,
             sources TEXT NOT NULL,
             fingerprint TEXT NOT NULL,
+            change_type TEXT NOT NULL DEFAULT 'new',
             created REAL NOT NULL,
             UNIQUE(task_id, fingerprint)
         );
@@ -84,6 +85,17 @@ def initialize():
             created REAL NOT NULL,
             expires REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS task_sources (
+            id INTEGER PRIMARY KEY,
+            task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            source_key TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL,
+            first_seen REAL NOT NULL,
+            last_seen REAL NOT NULL,
+            seen_count INTEGER NOT NULL DEFAULT 1,
+            UNIQUE(task_id, source_key)
+        );
         ''')
         cols = {row['name'] for row in c.execute('PRAGMA table_info(tasks)').fetchall()}
         if 'capability' not in cols:
@@ -97,3 +109,6 @@ def initialize():
         ):
             if name not in cols:
                 c.execute(f'ALTER TABLE tasks ADD COLUMN {name} {definition}')
+        result_cols = {row['name'] for row in c.execute('PRAGMA table_info(results)').fetchall()}
+        if 'change_type' not in result_cols:
+            c.execute("ALTER TABLE results ADD COLUMN change_type TEXT NOT NULL DEFAULT 'new'")

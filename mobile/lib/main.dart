@@ -8,6 +8,7 @@ import 'package:workmanager/workmanager.dart';
 import 'config.dart';
 import 'screens/home_screen.dart';
 import 'services/background_worker.dart';
+import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -46,28 +47,7 @@ class AgentApp extends StatelessWidget {
     return MaterialApp(
       title: 'Shaxsiy agent',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xff6758e8),
-          brightness: Brightness.light,
-          surface: const Color(0xfff7f8fc),
-        ),
-        useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xfff7f8fc),
-        splashFactory: InkSparkle.splashFactory,
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide.none,
-          ),
-        ),
-      ),
+      theme: AppTheme.light,
       home: const HomeScreen(),
     );
   }

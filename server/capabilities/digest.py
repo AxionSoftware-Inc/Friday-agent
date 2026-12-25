@@ -1,17 +1,15 @@
-from capabilities.base import Capability, CapabilityResult
-from capabilities.web_search import call_gemini
+from capabilities.base import Capability
+from capabilities.deep_search import run_deep_search
 
 
 class DigestCapability(Capability):
     name = 'digest'
     label = 'Qisqa xulosa'
-    description = 'Mavzu bo‘yicha asosiy yangiliklar va muhim nuqtalarni qisqa dayjest qiladi.'
+    description = 'Mavzu bo‘yicha turli manbalardan asosiy fikrlarni xulosa qiladi.'
 
-    def run(self, query: str) -> CapabilityResult:
-        prompt = (
-            'Quyidagi mavzu bo‘yicha eng muhim yangiliklar va asosiy fikrlarni '
-            '3-5 ta qisqa bandda (bullet points) oʻzbek tilida jamlang. '
-            'Faqat tasdiqlangan manbalarga tayaning. Mavzu: ' + query
+    def run(self, query: str):
+        return run_deep_search(
+            query,
+            'mavzu bo‘yicha eng muhim va amaliy yangiliklar hamda asosiy fikrlarni umumlashtirish',
+            'asosiy fakt, sana, taʼsir, qarama-qarshi nuqta bo‘lsa u va manba havolasi',
         )
-        summary, sources = call_gemini(prompt, use_search=True)
-        return CapabilityResult(summary=summary, sources=sources)

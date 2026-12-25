@@ -1,0 +1,17 @@
+from dataclasses import dataclass, field
+
+
+@dataclass
+class CapabilityResult:
+    summary: str
+    sources: list[dict] = field(default_factory=list)
+    metadata: dict = field(default_factory=dict)
+
+
+class Capability:
+    name: str = 'base'
+    label: str = 'Asosiy'
+    description: str = ''
+
+    def run(self, query: str) -> CapabilityResult:
+        raise NotImplementedError

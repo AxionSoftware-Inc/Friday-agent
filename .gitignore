@@ -1,5 +1,6 @@
 server/agent.db*
 server/.env
 *.log
+tablet_*.png
 __pycache__/
 *.py[cod]

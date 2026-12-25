@@ -6,52 +6,128 @@ import time
 
 import config
 import db
-from capabilities import get_capability
+from capabilities.base import CapabilityResult
+from modules.cache import get_cached, put_cached
+from modules.agent import resolve_capability
+from modules.memory import get_context
+from modules.tools import execute
+from modules.usage import estimate_tokens, record_usage
 
 logger = logging.getLogger(__name__)
-LOCK = threading.Lock()
+CLAIM_LOCK = threading.Lock()
+RUNS = threading.BoundedSemaphore(max(1, config.MAX_CONCURRENT_RUNS))
 
 
-def run_task(task_id):
-    with LOCK:
-        with db.db() as c:
-            task = c.execute('SELECT * FROM tasks WHERE id=? AND active=1', (task_id,)).fetchone()
-            if not task:
-                return
-            # Claim before making the network call so concurrent triggers cannot overlap.
-            c.execute('UPDATE tasks SET next_run=? WHERE id=?', (time.time() + task['interval_hours'] * 3600, task_id))
-    try:
-        cap = get_capability(task['capability']) or get_capability('web_search')
-        result = cap.run(task['query'])
-        summary, sources = result.summary, result.sources
-        fingerprint = hashlib.sha256('\n'.join(sorted(s['url'] for s in sources)).encode()).hexdigest()
-        with db.db() as c:
-            c.execute(
-                'INSERT OR IGNORE INTO results(task_id,owner,summary,sources,fingerprint,created) VALUES(?,?,?,?,?,?)',
-                (task_id, task['owner'], summary, json.dumps(sources, ensure_ascii=False), fingerprint, time.time()),
+def _claim(task_id: int) -> tuple[dict, int] | None:
+    now = time.time()
+    with CLAIM_LOCK, db.db() as connection:
+        task = connection.execute('SELECT * FROM tasks WHERE id=?', (task_id,)).fetchone()
+        if not task or not task['active']:
+            return None
+        if task['lease_until'] is not None and task['lease_until'] > now:
+            return None
+        lease = now + max(60, config.TASK_LEASE_SECONDS)
+        cursor = connection.execute(
+            'UPDATE tasks SET lease_until=?,last_started=?,run_count=COALESCE(run_count,0)+1, '
+            'next_run=? WHERE id=? AND active=1 AND (lease_until IS NULL OR lease_until<=?)',
+            (lease, now, now + task['interval_hours'] * 3600, task_id, now),
+        )
+        if cursor.rowcount != 1:
+            return None
+        run = connection.execute(
+            'INSERT INTO runs(task_id,owner,started,status) VALUES(?,?,?,?)',
+            (task_id, task['owner'], now, 'running'),
+        )
+        return dict(task), int(run.lastrowid)
+
+
+def _fingerprint(summary: str, sources: list[dict]) -> str:
+    payload = {
+        'summary': ' '.join(summary.split()).lower(),
+        'urls': sorted(str(source.get('url', '')) for source in sources),
+    }
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def run_task(task_id: int) -> None:
+    with RUNS:
+        claimed = _claim(task_id)
+        if not claimed:
+            return
+        task, run_id = claimed
+        context = get_context(task['owner'])
+        resolved = resolve_capability(task['query'], task['capability'])
+        cache_hit = False
+        try:
+            cached = get_cached(task['owner'], resolved, task['query'])
+            if cached:
+                result = CapabilityResult(summary=cached['summary'], sources=cached['sources'])
+                cache_hit = True
+            else:
+                result = execute(resolved, task['query'], context=context)
+                resolved = result.metadata.get('capability', resolved)
+                put_cached(
+                    task['owner'], resolved, task['query'], result.summary, result.sources,
+                    max(60, config.CACHE_TTL_SECONDS),
+                )
+            summary, sources = result.summary, result.sources
+            fingerprint = _fingerprint(summary, sources)
+            now = time.time()
+            with db.db() as connection:
+                cursor = connection.execute(
+                    'INSERT OR IGNORE INTO results(task_id,owner,summary,sources,fingerprint,created) VALUES(?,?,?,?,?,?)',
+                    (task_id, task['owner'], summary, json.dumps(sources, ensure_ascii=False), fingerprint, now),
+                )
+                result_id = cursor.lastrowid or None
+                if result_id is None:
+                    row = connection.execute(
+                        'SELECT id FROM results WHERE task_id=? AND fingerprint=?', (task_id, fingerprint)
+                    ).fetchone()
+                    result_id = row['id'] if row else None
+                connection.execute(
+                    'UPDATE tasks SET last_run=?,error=NULL,failure_count=0,lease_until=NULL,next_run=? WHERE id=?',
+                    (now, now + task['interval_hours'] * 3600, task_id),
+                )
+                connection.execute(
+                    'UPDATE runs SET finished=?,status=?,result_id=?,prompt_tokens=?,output_tokens=?,cache_hit=? WHERE id=?',
+                    (now, 'cached' if cache_hit else 'success', result_id,
+                     estimate_tokens(task['query'] + context), estimate_tokens(summary), int(cache_hit), run_id),
+                )
+            record_usage(
+                task['owner'], 'task', task['query'] + context, summary,
+                task_id=task_id, cache_hit=cache_hit, used_search=not cache_hit,
             )
-            c.execute('UPDATE tasks SET last_run=?,error=NULL WHERE id=?', (time.time(), task_id))
-    except Exception as e:
-        logger.warning('Task %s failed: %s', task_id, e)
-        with db.db() as c:
-            c.execute(
-                'UPDATE tasks SET last_run=?,error=?,next_run=? WHERE id=?',
-                (time.time(), str(e)[:300], time.time() + 3600, task_id),
-            )
+        except Exception as error:
+            now = time.time()
+            logger.warning('Task %s failed: %s', task_id, error)
+            with db.db() as connection:
+                row = connection.execute('SELECT failure_count FROM tasks WHERE id=?', (task_id,)).fetchone()
+                failures = int(row['failure_count'] or 0) + 1 if row else 1
+                delay = min(config.RETRY_MAX_SECONDS, config.RETRY_BASE_SECONDS * (2 ** min(failures - 1, 6)))
+                connection.execute(
+                    'UPDATE tasks SET last_run=?,error=?,last_error_at=?,failure_count=?,lease_until=NULL,next_run=? WHERE id=?',
+                    (now, str(error)[:300], now, failures, now + delay, task_id),
+                )
+                connection.execute(
+                    'UPDATE runs SET finished=?,status=?,error=? WHERE id=?',
+                    (now, 'failed', str(error)[:300], run_id),
+                )
 
 
 def scheduler(stop_event):
     while not stop_event.is_set():
         try:
-            with db.db() as c:
-                due = c.execute(
-                    'SELECT id FROM tasks WHERE active=1 AND next_run<=? ORDER BY next_run',
-                    (time.time(),),
+            now = time.time()
+            with db.db() as connection:
+                due = connection.execute(
+                    'SELECT id FROM tasks WHERE active=1 AND next_run<=? '
+                    'AND (lease_until IS NULL OR lease_until<=?) ORDER BY next_run LIMIT 50',
+                    (now, now),
                 ).fetchall()
             for row in due:
                 if stop_event.is_set():
                     break
-                run_task(row['id'])
+                threading.Thread(target=run_task, args=(row['id'],), daemon=True).start()
         except Exception:
             logger.exception('Scheduler loop error')
-        stop_event.wait(config.SCHEDULER_INTERVAL)
+        stop_event.wait(max(1, config.SCHEDULER_INTERVAL))

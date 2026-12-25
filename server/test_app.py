@@ -95,6 +95,56 @@ class AgentTest(unittest.TestCase):
             scheduler.run_task(task_id)
         self.assertEqual(self.request('/tasks')[0]['error'], 'No key')
 
+    def test_modules_memory_tools_visual_notifications(self):
+        tools = self.request('/tools')
+        self.assertEqual(len(tools), 7)
+        self.assertIn('input_schema', tools[0])
+
+        memory_id = self.request('/memory', {
+            'key': 'location',
+            'value': 'Toshkent',
+            'kind': 'preference',
+        })['id']
+        self.assertEqual(self.request('/memory')[0]['value'], 'Toshkent')
+
+        task_id = self.request('/tasks', {
+            'query': 'New jobs',
+            'capability': 'job_search',
+            'interval_hours': 24,
+        })['id']
+        mock_res = CapabilityResult(
+            summary='Backend developer',
+            sources=[{'title': 'Source', 'url': 'https://example.com/job'}],
+        )
+        with patch.object(REGISTRY['job_search'], 'run', return_value=mock_res):
+            scheduler.run_task(task_id)
+        result = self.request('/results')[0]
+        self.assertEqual(result['visual']['kind'], 'job')
+        self.assertEqual(self.request('/notifications')[0]['type'], 'result')
+        self.request(f'/memory/{memory_id}', method='DELETE')
+
+    def test_agentic_runtime_cache_usage_and_auto_router(self):
+        task_id = self.request('/tasks', {
+            'query': 'Menga yangi Python ish vakansiyalarini top',
+            'capability': 'auto',
+            'interval_hours': 12,
+        })['id']
+        mock_res = CapabilityResult(
+            summary='Python developer vakansiyasi',
+            sources=[{'title': 'Vakansiya', 'url': 'https://example.com/job'}],
+        )
+        with patch.object(REGISTRY['job_search'], 'run', return_value=mock_res) as run:
+            scheduler.run_task(task_id)
+            scheduler.run_task(task_id)
+            self.assertEqual(run.call_count, 1)
+        task = self.request('/tasks')[0]
+        self.assertEqual(task['run_count'], 2)
+        self.assertEqual(task['failure_count'], 0)
+        self.assertGreaterEqual(self.request('/usage')['cache_hits'], 1)
+        runs = self.request('/runs')
+        self.assertEqual(len(runs), 2)
+        self.assertIn(runs[0]['status'], ('cached', 'success'))
+
 
 if __name__ == '__main__':
     unittest.main()

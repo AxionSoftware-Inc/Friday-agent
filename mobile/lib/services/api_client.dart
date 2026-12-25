@@ -40,6 +40,51 @@ class ApiClient {
     return jsonDecode(res.body) as List<dynamic>;
   }
 
+  static Future<List<dynamic>> getTools() async {
+    final res = await request('/tools');
+    return jsonDecode(res.body) as List<dynamic>;
+  }
+
+  static Future<List<dynamic>> getMemory() async {
+    final res = await request('/memory');
+    return jsonDecode(res.body) as List<dynamic>;
+  }
+
+  static Future<void> saveMemory(
+    String key,
+    String value, {
+    String kind = 'preference',
+  }) async {
+    await request(
+      '/memory',
+      method: 'POST',
+      body: {'key': key, 'value': value, 'kind': kind},
+    );
+  }
+
+  static Future<void> deleteMemory(int id) async {
+    await request('/memory/$id', method: 'DELETE');
+  }
+
+  static Future<List<dynamic>> getNotifications() async {
+    final res = await request('/notifications');
+    return jsonDecode(res.body) as List<dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> getUsage() async {
+    final res = await request('/usage');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> chat(String message) async {
+    final res = await request(
+      '/chat',
+      method: 'POST',
+      body: {'message': message},
+    );
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
   static Future<List<dynamic>> getTasks() async {
     final res = await request('/tasks');
     return jsonDecode(res.body) as List<dynamic>;

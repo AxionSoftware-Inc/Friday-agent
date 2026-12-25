@@ -13,6 +13,37 @@ Serverda doimiy ishlaydigan shaxsiy yordamchi va Flutter Android ilovasi. Server
 - `handler.py` — HTTP API (`GET /health`, `GET/POST /tasks`, `DELETE /tasks/<id>`, `POST /tasks/<id>/pause|resume|run`, `GET /results`)
 - `test_app.py` — birlik testlari
 
+### Modullar (`server/modules/`)
+
+- `tasks/` — task yaratish, ro‘yxat, pause/resume/run va o‘chirish logikasi
+- `tools/` — model ko‘ra oladigan tool registry va yagona tool executor
+- `memory/` — foydalanuvchi preferensiyalarini saqlash va qidiruvga kontekst berish
+- `chat/` — oddiy suhbat uchun Gemini chat gateway va xotira konteksti
+- `agent/` — so‘rovdan tool’ni avtomatik tanlaydigan deterministic router
+- `cache/` — bir xil qidiruvni qisqa TTL davomida qayta ishlatib token/kvotani tejash
+- `usage/` — taxminiy token sarfi va cache hit statistikasi
+- `visual/` — natijani mobil interfeys uchun `kind`, `label`, `icon` va rang metadata’siga aylantirish
+- `notifications/` — natijadan standart notification event yaratish
+
+Modul API’lari:
+
+- `GET /tools` — tool katalogi va input schema
+- `GET/POST/DELETE /memory` — foydalanuvchi xotirasini boshqarish
+- `GET /notifications` — natijalardan notification event’lar
+- `POST /chat` — oddiy chat xabari uchun AI javobi
+- `GET /usage` — foydalanuvchi token statistikasi
+- `GET /runs` — task ishga tushish audit logi
+- `GET /results` — `visual` metadata bilan natijalar
+
+### Agent runtime
+
+- Tasklar lease bilan claim qilinadi, shu sababli bir task bir vaqtda ikki marta ishlamaydi.
+- Bir nechta task parallel ishlashi mumkin (`MAX_CONCURRENT_RUNS`, default `2`).
+- Xato bo‘lsa exponential backoff ishlaydi: 15 daqiqa, 30 daqiqa, 1 soat va hokazo (`RETRY_MAX_SECONDS` bilan chegaralanadi).
+- Muvaffaqiyatli natija `12/24` soatlik interval bo‘yicha keyingi ishga tushishga rejalashtiriladi.
+- Takroriy qidiruvlar cache’dan olinadi (`CACHE_TTL_SECONDS`, default 30 daqiqa).
+- Xotira konteksti va prompt uzunligi cheklanadi (`MAX_MEMORY_CHARS`, `MAX_PROMPT_CHARS`).
+
 ### Mobil ilova (`mobile/lib/`)
 - `main.dart` — ilova kirish nuqtasi, ruxsatlar va WorkManager sozlamalari
 - `config.dart` — standart server manzili va bildirishnoma sozlamalari

@@ -1,9 +1,63 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../services/api_client.dart';
+
+class _ChatMessage {
+  _ChatMessage({
+    required this.user,
+    required this.text,
+    this.sources = const [],
+  });
+  final bool user;
+  final String text;
+  final List<dynamic> sources;
+
+  Map<String, dynamic> toJson() => {
+    'user': user,
+    'text': text,
+    'sources': sources,
+  };
+
+  factory _ChatMessage.fromJson(Map<String, dynamic> json) => _ChatMessage(
+    user: json['user'] == true,
+    text: '${json['text'] ?? ''}',
+    sources: (json['sources'] as List?)?.toList() ?? const [],
+  );
+}
+
+class _ChatSession {
+  _ChatSession({
+    required this.id,
+    required this.title,
+    List<_ChatMessage>? messages,
+  }) : messages = messages ?? <_ChatMessage>[];
+  final String id;
+  String title;
+  List<_ChatMessage> messages;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'messages': messages.map((message) => message.toJson()).toList(),
+  };
+
+  factory _ChatSession.fromJson(Map<String, dynamic> json) => _ChatSession(
+    id: '${json['id'] ?? DateTime.now().microsecondsSinceEpoch}',
+    title: '${json['title'] ?? 'Yangi chat'}',
+    messages: ((json['messages'] as List?) ?? const [])
+        .whereType<Map>()
+        .map(
+          (message) =>
+              _ChatMessage.fromJson(Map<String, dynamic>.from(message)),
+        )
+        .toList(),
+  );
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -15,116 +69,181 @@ class _HomeScreenState extends State<HomeScreen> {
   static const ink = Color(0xff172033);
   static const muted = Color(0xff738096);
   static const violet = Color(0xff6758e8);
-  static const mint = Color(0xff22b892);
   static const canvas = Color(0xfff7f8fc);
 
+  final composer = TextEditingController();
+  List<_ChatSession> chats = [];
   List<dynamic> tasks = [];
-  List<dynamic> results = [];
-  List<dynamic> capabilities = [
-    {'name': 'web_search', 'label': 'Internet qidiruv'},
-    {'name': 'price_monitor', 'label': 'Narx kuzatuvi'},
-    {'name': 'digest', 'label': 'Qisqa xulosa'},
-  ];
-  bool loading = false;
+  List<dynamic> memory = [];
+  Map<String, dynamic> usage = {};
+  int selectedChat = 0;
+  bool loading = true;
+  bool sending = false;
   String? error;
-  int tab = 0;
+
+  _ChatSession get current => chats[selectedChat];
 
   @override
   void initState() {
     super.initState();
-    refresh();
+    _bootstrap();
   }
 
-  String _time(dynamic unixSeconds) {
-    if (unixSeconds == null) return '';
-    final dt = DateTime.fromMillisecondsSinceEpoch(
-      ((unixSeconds as num) * 1000).round(),
-    ).toLocal();
-    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  @override
+  void dispose() {
+    composer.dispose();
+    super.dispose();
   }
 
-  String _date(dynamic unixSeconds) {
-    if (unixSeconds == null) return '';
-    final dt = DateTime.fromMillisecondsSinceEpoch(
-      ((unixSeconds as num) * 1000).round(),
-    ).toLocal();
-    return '${dt.day.toString().padLeft(2, '0')}.${dt.month.toString().padLeft(2, '0')}';
+  Future<void> _bootstrap() async {
+    await _loadChats();
+    await refresh();
   }
 
-  String _capLabel(String? name) {
-    for (final c in capabilities) {
-      if (c['name'] == name) return c['label'] as String;
+  Future<void> _loadChats() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('chat_history');
+    if (raw != null) {
+      try {
+        chats = (jsonDecode(raw) as List)
+            .whereType<Map>()
+            .map(
+              (item) => _ChatSession.fromJson(Map<String, dynamic>.from(item)),
+            )
+            .toList();
+      } catch (_) {
+        chats = [];
+      }
     }
-    return 'Internet qidiruv';
+    if (chats.isEmpty) {
+      chats = [
+        _ChatSession(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          title: 'Yangi chat',
+        ),
+      ];
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _saveChats() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'chat_history',
+      jsonEncode(chats.map((chat) => chat.toJson()).toList()),
+    );
   }
 
   Future<void> refresh() async {
-    if (mounted)
-      setState(() {
-        loading = true;
-        error = null;
-      });
+    if (mounted) setState(() => error = null);
     try {
-      final fetched = await Future.wait([
+      final data = await Future.wait([
         ApiClient.getTasks(),
-        ApiClient.getResults(),
-        ApiClient.getCapabilities().catchError((_) => capabilities),
+        ApiClient.getMemory().catchError((_) => <dynamic>[]),
+        ApiClient.getUsage().catchError((_) => <String, dynamic>{}),
       ]);
       if (!mounted) return;
       setState(() {
-        tasks = fetched[0];
-        results = fetched[1];
-        capabilities = fetched[2];
+        tasks = data[0] as List<dynamic>;
+        memory = data[1] as List<dynamic>;
+        usage = data[2] as Map<String, dynamic>;
+        loading = false;
       });
-      if (results.isNotEmpty) {
-        final p = await SharedPreferences.getInstance();
-        await p.setInt('lastResult', results.first['id'] as int);
-      }
     } catch (_) {
-      if (mounted)
-        setState(
-          () => error = 'Serverga ulanib bo‘lmadi. Manzilni tekshiring.',
-        );
-    } finally {
-      if (mounted) setState(() => loading = false);
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        error = 'Serverga ulanib bo‘lmadi. Sozlamalardan manzilni tekshiring.';
+      });
     }
   }
 
-  Future<void> _run(Future<void> Function() fn) async {
+  void _newChat() {
+    setState(() {
+      chats.insert(
+        0,
+        _ChatSession(
+          id: DateTime.now().microsecondsSinceEpoch.toString(),
+          title: 'Yangi chat',
+        ),
+      );
+      selectedChat = 0;
+    });
+    _saveChats();
+    if (MediaQuery.sizeOf(context).width < 900) Navigator.of(context).pop();
+  }
+
+  void _selectChat(int index) {
+    setState(() => selectedChat = index);
+    if (MediaQuery.sizeOf(context).width < 900) Navigator.of(context).pop();
+  }
+
+  Future<void> _send([String? suggested]) async {
+    final text = (suggested ?? composer.text).trim();
+    if (text.isEmpty || sending) return;
+    composer.clear();
+    setState(() {
+      current.messages.add(_ChatMessage(user: true, text: text));
+      if (current.title == 'Yangi chat')
+        current.title = text.length > 36 ? '${text.substring(0, 36)}…' : text;
+      sending = true;
+    });
+    await _saveChats();
     try {
-      await fn();
-      await refresh();
-    } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+      final answer = await ApiClient.chat(text);
+      if (!mounted) return;
+      setState(() {
+        current.messages.add(
+          _ChatMessage(
+            user: false,
+            text: '${answer['summary'] ?? 'Javob olinmadi'}',
+            sources: (answer['sources'] as List?)?.toList() ?? const [],
+          ),
+        );
+        sending = false;
+      });
+      await _saveChats();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        current.messages.add(
+          _ChatMessage(
+            user: false,
+            text: 'Ulanishda xatolik yuz berdi. Serverni tekshirib, qayta urinib ko‘ring.',
+          ),
+        );
+        sending = false;
+      });
+      await _saveChats();
     }
   }
 
   Future<void> configure() async {
-    final p = await SharedPreferences.getInstance();
+    final prefs = await SharedPreferences.getInstance();
     final controller = TextEditingController(
-      text: p.getString('server') ?? defaultServer,
+      text: prefs.getString('server') ?? defaultServer,
     );
     if (!mounted) return;
     final value = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Server manzili'),
         content: TextField(
           controller: controller,
+          keyboardType: TextInputType.url,
           decoration: const InputDecoration(
             hintText: 'http://192.168.1.10:8080',
-            helperText: 'Telefon server bilan bir tarmoqda bo‘lsin',
+            helperText: 'Qurilma server bilan bir Wi‑Fi tarmog‘ida bo‘lsin',
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Bekor qilish'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
             child: const Text('Saqlash'),
           ),
         ],
@@ -135,110 +254,203 @@ class _HomeScreenState extends State<HomeScreen> {
     final uri = Uri.tryParse(value);
     if (uri == null ||
         !['http', 'https'].contains(uri.scheme) ||
-        uri.host.isEmpty ||
-        uri.path != '' ||
-        uri.hasQuery ||
-        uri.hasFragment) {
+        uri.host.isEmpty) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('To‘g‘ri server manzilini kiriting')),
         );
       return;
     }
-    await p.setString('server', value);
+    await prefs.setString('server', value);
     await refresh();
   }
 
-  Future<void> createTask({String? preset, String? presetCapability}) async {
-    final controller = TextEditingController(text: preset ?? '');
-    int interval = 24;
-    String capability =
-        presetCapability ??
-        (capabilities.isNotEmpty
-            ? capabilities.first['name'] as String
-            : 'web_search');
+  Future<void> _addMemory() async {
+    final key = TextEditingController();
+    final value = TextEditingController();
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Xotiraga qo‘shish'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: key,
+              decoration: const InputDecoration(labelText: 'Nomi'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: value,
+              decoration: const InputDecoration(labelText: 'Qiymati'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Bekor'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(
+              dialogContext,
+              key.text.trim().isNotEmpty && value.text.trim().isNotEmpty,
+            ),
+            child: const Text('Saqlash'),
+          ),
+        ],
+      ),
+    );
+    if (result == true) {
+      await ApiClient.saveMemory(key.text.trim(), value.text.trim());
+      await refresh();
+    }
+    key.dispose();
+    value.dispose();
+  }
+
+  Future<void> _showMemoryPanel() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * .72,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(22, 8, 22, 4),
+                child: Text(
+                  'Xotira',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: ink,
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(22, 0, 22, 16),
+                child: Text(
+                  'Friday siz aytgan doimiy ma’lumotlarni shu yerda saqlaydi.',
+                  style: TextStyle(color: muted),
+                ),
+              ),
+              Expanded(
+                child: memory.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Xotira hozircha bo‘sh',
+                          style: TextStyle(color: muted),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        itemCount: memory.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, index) {
+                          final item = memory[index];
+                          return ListTile(
+                            tileColor: canvas,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            title: Text(
+                              '${item['key']}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text('${item['value']}'),
+                            trailing: IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: muted,
+                              ),
+                              onPressed: () async {
+                                await ApiClient.deleteMemory(item['id'] as int);
+                                await refresh();
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          );
+                        },
+                      ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _addMemory,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Xotira qo‘shish'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteTask(int id) async {
+    await ApiClient.deleteTask(id);
+    await refresh();
+  }
+
+  Future<void> _createTask() async {
+    final controller = TextEditingController();
+    var interval = 24;
     final data = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => StatefulBuilder(
-        builder: (context, change) => Container(
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, change) => Padding(
           padding: EdgeInsets.fromLTRB(
             20,
-            12,
+            8,
             20,
-            MediaQuery.of(context).viewInsets.bottom + 20,
-          ),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            MediaQuery.viewInsetsOf(context).bottom + 20,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xffd9dce6),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
               const Text(
                 'Yangi monitoring',
                 style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
                   color: ink,
                 ),
               ),
               const SizedBox(height: 6),
               const Text(
-                'Friday siz uchun muntazam qidiradi va kerakli natija chiqsa xabar beradi.',
-                style: TextStyle(color: muted, height: 1.35),
+                'Friday bu so‘rovni belgilangan vaqtda qayta bajaradi.',
+                style: TextStyle(color: muted),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               TextField(
                 controller: controller,
-                autofocus: preset == null,
+                autofocus: true,
                 maxLines: 3,
-                maxLength: 2000,
                 decoration: InputDecoration(
-                  hintText: 'Masalan: Toshkentdagi AI konferensiyalarini qidir',
+                  hintText: 'Masalan: Toshkentdagi yangi Python ishlarini top',
                   filled: true,
                   fillColor: canvas,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(15),
                     borderSide: BorderSide.none,
                   ),
                 ),
+                onChanged: (_) => change(() {}),
               ),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                initialValue: capabilities.any((c) => c['name'] == capability)
-                    ? capability
-                    : null,
-                decoration: const InputDecoration(
-                  labelText: 'Qidiruv turi',
-                  prefixIcon: Icon(Icons.tune_rounded, color: violet),
-                ),
-                items: capabilities
-                    .map(
-                      (cap) => DropdownMenuItem<String>(
-                        value: cap['name'] as String,
-                        child: Text(cap['label'] as String),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) {
-                  if (value != null) change(() => capability = value);
-                },
-              ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
@@ -248,28 +460,19 @@ class _HomeScreenState extends State<HomeScreen> {
                         ButtonSegment(value: 24, label: Text('24 soat')),
                       ],
                       selected: {interval},
-                      onSelectionChanged: (v) =>
-                          change(() => interval = v.first),
+                      onSelectionChanged: (value) =>
+                          change(() => interval = value.first),
                     ),
                   ),
                   const SizedBox(width: 10),
                   FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: violet,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 15,
-                      ),
-                    ),
-                    onPressed: () {
-                      if (controller.text.trim().length >= 3)
-                        Navigator.pop(context, {
-                          'query': controller.text.trim(),
-                          'capability': capability,
-                          'interval_hours': interval,
-                        });
-                    },
-                    child: const Text('Boshlash'),
+                    onPressed: controller.text.trim().length >= 3
+                        ? () => Navigator.pop(sheetContext, {
+                            'query': controller.text.trim(),
+                            'interval': interval,
+                          })
+                        : null,
+                    child: const Text('Saqlash'),
                   ),
                 ],
               ),
@@ -279,265 +482,361 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     controller.dispose();
-    if (data != null)
-      await _run(
-        () => ApiClient.createTask(
-          data['query'] as String,
-          data['interval_hours'] as int,
-          capability: data['capability'] as String,
-        ),
-      );
-  }
-
-  Future<void> _deleteTask(int id) async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Monitoringni o‘chirish?'),
-        content: const Text('Uning saqlangan natijalari ham o‘chiriladi.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Bekor'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('O‘chirish'),
-          ),
-        ],
-      ),
-    );
-    if (yes == true) await _run(() => ApiClient.deleteTask(id));
-  }
-
-  Future<void> _openUrl(String url) async {
+    if (data == null) return;
     try {
-      if (!await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.externalApplication,
-      ))
-        throw Exception();
-    } catch (_) {
+      await ApiClient.createTask(
+        data['query'] as String,
+        data['interval'] as int,
+        capability: 'auto',
+      );
+      await refresh();
+    } catch (error) {
       if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Havolani ochib bo‘lmadi')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
     }
   }
 
-  Widget _avatar({bool small = false}) => Container(
-    width: small ? 30 : 42,
-    height: small ? 30 : 42,
-    decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        colors: [Color(0xff7566f5), Color(0xff4b9df8)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ),
-      borderRadius: BorderRadius.circular(small ? 10 : 14),
-      boxShadow: [
-        BoxShadow(
-          color: violet.withValues(alpha: .22),
-          blurRadius: 10,
-          offset: const Offset(0, 4),
-        ),
-      ],
-    ),
-    child: Icon(
-      Icons.auto_awesome_rounded,
-      color: Colors.white,
-      size: small ? 16 : 22,
-    ),
-  );
-  Widget _circleButton(IconData icon, VoidCallback onTap) => Material(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(13),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(13),
-      child: SizedBox(
-        width: 38,
-        height: 38,
-        child: Icon(icon, color: muted, size: 19),
-      ),
-    ),
-  );
-  Widget _header() => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-    child: Row(
-      children: [
-        _avatar(),
-        const SizedBox(width: 12),
-        const Expanded(
+  Future<void> _showTasksPanel() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * .72,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Friday',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
-                  color: ink,
-                  letterSpacing: -.4,
+              const Padding(
+                padding: EdgeInsets.fromLTRB(22, 8, 22, 4),
+                child: Text(
+                  'Tasklarni kuzatish',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: ink,
+                  ),
                 ),
               ),
-              SizedBox(height: 2),
-              Text(
-                'Shaxsiy AI agent',
-                style: TextStyle(fontSize: 12, color: muted),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
+                child: Text(
+                  '${tasks.where((task) => task['active'] == 1).length} ta faol task',
+                  style: const TextStyle(color: muted),
+                ),
+              ),
+              Expanded(
+                child: tasks.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Hali task yo‘q',
+                          style: TextStyle(color: muted),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        itemCount: tasks.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, index) {
+                          final task = tasks[index];
+                          final active = task['active'] == 1;
+                          return ListTile(
+                            tileColor: canvas,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            leading: Icon(
+                              active
+                                  ? Icons.radar_rounded
+                                  : Icons.pause_rounded,
+                              color: active ? violet : muted,
+                            ),
+                            title: Text(
+                              '${task['query']}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              'Har ${task['interval_hours']} soatda · ${task['run_count'] ?? 0} marta ishladi'
+                              '${(task['failure_count'] ?? 0) > 0 ? ' · ${task['failure_count']} ta xato' : ''}',
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: muted,
+                              ),
+                              onPressed: () async {
+                                await _deleteTask(task['id'] as int);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          );
+                        },
+                      ),
               ),
             ],
           ),
         ),
-        _circleButton(Icons.tune_rounded, configure),
-        const SizedBox(width: 6),
-        _circleButton(Icons.refresh_rounded, refresh),
-      ],
-    ),
-  );
-  Widget _statusPill() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-    decoration: BoxDecoration(
-      color: const Color(0xffe9faf5),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: const Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.circle, size: 7, color: mint),
-        SizedBox(width: 6),
-        Text(
-          'Agent faol',
-          style: TextStyle(
-            fontSize: 12,
-            color: Color(0xff198b71),
-            fontWeight: FontWeight.w700,
+      ),
+    );
+  }
+
+  Future<void> _showUsagePanel() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Token sarfi',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: ink,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Taxminiy hisob: prompt va javob uzunligiga asoslangan.',
+                style: TextStyle(color: muted),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  _usageStat('So‘rovlar', '${usage['requests'] ?? 0}'),
+                  const SizedBox(width: 10),
+                  _usageStat('Jami token', '${usage['total_tokens'] ?? 0}'),
+                  const SizedBox(width: 10),
+                  _usageStat('Cache hit', '${usage['cache_hits'] ?? 0}'),
+                ],
+              ),
+            ],
           ),
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _usageStat(String label, String value) => Expanded(
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+      decoration: BoxDecoration(
+        color: canvas,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: violet,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(label, style: const TextStyle(fontSize: 11, color: muted)),
+        ],
+      ),
     ),
   );
 
-  Widget _hero() => Container(
-    margin: const EdgeInsets.fromLTRB(20, 4, 20, 18),
-    padding: const EdgeInsets.all(20),
+  Widget _avatar({bool small = false}) => Container(
+    width: small ? 30 : 38,
+    height: small ? 30 : 38,
     decoration: BoxDecoration(
       gradient: const LinearGradient(
-        colors: [Color(0xff27214d), Color(0xff40318a)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
+        colors: [Color(0xff7566f5), Color(0xff4b9df8)],
       ),
-      borderRadius: BorderRadius.circular(24),
-      boxShadow: [
-        BoxShadow(
-          color: const Color(0xff3c2b8c).withValues(alpha: .18),
-          blurRadius: 20,
-          offset: const Offset(0, 10),
-        ),
-      ],
+      borderRadius: BorderRadius.circular(small ? 10 : 12),
     ),
+    child: Icon(
+      Icons.auto_awesome_rounded,
+      color: Colors.white,
+      size: small ? 16 : 20,
+    ),
+  );
+
+  Widget _chatSidebar() => Container(
+    color: Colors.white,
+    padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Expanded(
-              child: Text(
-                'Bugun nima\nkuzatamiz?',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  height: 1.12,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -.5,
-                ),
+            _avatar(),
+            const SizedBox(width: 10),
+            const Text(
+              'Friday',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: ink,
               ),
             ),
-            _statusPill(),
           ],
         ),
-        const SizedBox(height: 14),
-        Text(
-          tasks.isEmpty
-              ? 'Bir marta ayting — Friday qolganini o‘zi qiladi.'
-              : '${tasks.where((t) => t['active'] == 1).length} ta faol monitoring siz uchun ishlayapti.',
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: .72),
-            fontSize: 13,
-            height: 1.35,
+        const SizedBox(height: 20),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _newChat,
+            icon: const Icon(Icons.add_rounded, size: 19),
+            label: const Text('Yangi chat'),
+            style: FilledButton.styleFrom(
+              backgroundColor: violet,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+            ),
           ),
         ),
-        const SizedBox(height: 18),
-        GestureDetector(
-          onTap: () => createTask(),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: .13),
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: Colors.white.withValues(alpha: .18)),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.add_rounded, color: Colors.white, size: 20),
-                SizedBox(width: 8),
-                Text(
-                  'Yangi topshiriq yozish',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                  ),
-                ),
-                Spacer(),
-                Icon(
-                  Icons.arrow_forward_rounded,
-                  color: Colors.white70,
-                  size: 18,
-                ),
-              ],
+        const SizedBox(height: 20),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            'Chatlar',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: muted,
             ),
           ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: ListView.separated(
+            itemCount: chats.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 2),
+            itemBuilder: (_, index) => ListTile(
+              dense: true,
+              selected: index == selectedChat,
+              selectedTileColor: const Color(0xffeeeaff),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              leading: Icon(
+                Icons.chat_bubble_outline_rounded,
+                size: 18,
+                color: index == selectedChat ? violet : muted,
+              ),
+              title: Text(
+                chats[index].title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: index == selectedChat
+                      ? FontWeight.w700
+                      : FontWeight.w500,
+                  color: ink,
+                ),
+              ),
+              onTap: () => _selectChat(index),
+            ),
+          ),
+        ),
+        const Divider(height: 20),
+        ListTile(
+          dense: true,
+          leading: const Icon(
+            Icons.delete_sweep_outlined,
+            color: muted,
+            size: 19,
+          ),
+          title: const Text(
+            'Chatlarni tozalash',
+            style: TextStyle(fontSize: 13, color: muted),
+          ),
+          onTap: () async {
+            setState(() {
+              chats = [
+                _ChatSession(
+                  id: DateTime.now().microsecondsSinceEpoch.toString(),
+                  title: 'Yangi chat',
+                ),
+              ];
+              selectedChat = 0;
+            });
+            await _saveChats();
+          },
         ),
       ],
     ),
   );
 
-  Widget _quickStart() => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+  Widget _settingsSidebar() => Container(
+    color: Colors.white,
+    padding: const EdgeInsets.fromLTRB(14, 22, 14, 14),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Tez boshlash',
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            color: ink,
-            fontSize: 16,
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            'Boshqaruv',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: ink,
+            ),
           ),
         ),
-        const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
+        const SizedBox(height: 18),
+        _menuTile(
+          Icons.radar_rounded,
+          'Tasklarni kuzatish',
+          '${tasks.where((task) => task['active'] == 1).length} ta faol',
+          _showTasksPanel,
+        ),
+        _menuTile(
+          Icons.add_task_rounded,
+          'Yangi monitoring',
+          '12 yoki 24 soatda qayta qidiradi',
+          _createTask,
+        ),
+        _menuTile(
+          Icons.psychology_alt_outlined,
+          'Xotirani sozlash',
+          '${memory.length} ta yozuv',
+          _showMemoryPanel,
+        ),
+        _menuTile(
+          Icons.speed_rounded,
+          'Token sarfi',
+          '${usage['total_tokens'] ?? 0} ta taxminiy token',
+          _showUsagePanel,
+        ),
+        _menuTile(
+          Icons.tune_rounded,
+          'Sozlamalar',
+          'Server va ulanish',
+          configure,
+        ),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: canvas,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Row(
             children: [
-              _quickChip(
-                Icons.work_outline_rounded,
-                'Ish qidirish',
-                'Tajriba va ko‘nikmalarimga mos yangi ishlarni qidir',
-                'job_search',
-              ),
-              _quickChip(
-                Icons.shopping_bag_outlined,
-                'OLX / do‘kon',
-                'OLX va do‘konlardan kerakli mahsulotni top',
-                'market_search',
-              ),
-              _quickChip(
-                Icons.notifications_none_rounded,
-                'Yangiliklar',
-                'Menga kerakli mavzudagi eng yangi xabarlarni qidir',
-                'news_watch',
+              Icon(Icons.circle, color: Color(0xff22b892), size: 9),
+              SizedBox(width: 8),
+              Text(
+                'Agent faol',
+                style: TextStyle(
+                  color: muted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ],
           ),
@@ -545,32 +844,114 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     ),
   );
-  Widget _quickChip(
+
+  Widget _menuTile(
     IconData icon,
-    String label,
-    String prompt,
-    String capability,
-  ) => GestureDetector(
-    onTap: () => createTask(preset: prompt, presetCapability: capability),
+    String title,
+    String subtitle,
+    VoidCallback onTap,
+  ) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    leading: Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: const Color(0xffeeeaff),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Icon(icon, color: violet, size: 19),
+    ),
+    title: Text(
+      title,
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        color: ink,
+      ),
+    ),
+    subtitle: Text(
+      subtitle,
+      style: const TextStyle(fontSize: 11, color: muted),
+    ),
+    onTap: onTap,
+  );
+
+  Widget _welcome() => Expanded(
+    child: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 28, 22, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _avatar(),
+            const SizedBox(height: 16),
+            const Text(
+              'Bugun qanday yordam beray?',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: ink,
+              ),
+            ),
+            const SizedBox(height: 7),
+            const Text(
+              'Savol bering yoki yangi doimiy task haqida ayting.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: muted),
+            ),
+            const SizedBox(height: 24),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 9,
+              runSpacing: 9,
+              children: [
+                _suggestion(
+                  Icons.work_outline_rounded,
+                  'Menga mos ishlarni top',
+                  'Tajriba va ko‘nikmalarimga mos yangi ishlarni top',
+                ),
+                _suggestion(
+                  Icons.shopping_bag_outlined,
+                  'Mahsulot qidir',
+                  'OLX va do‘konlardan arzon, yaxshi noutbuk top',
+                ),
+                _suggestion(
+                  Icons.event_outlined,
+                  'Konferensiya qidir',
+                  'Toshkentdagi yaqin AI konferensiyalarini top',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _suggestion(IconData icon, String title, String prompt) => InkWell(
+    onTap: () => _send(prompt),
+    borderRadius: BorderRadius.circular(15),
     child: Container(
-      margin: const EdgeInsets.only(right: 9),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      constraints: const BoxConstraints(maxWidth: 215),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xffe7e9f1)),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: const Color(0xffe5e7ef)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 17, color: violet),
-          const SizedBox(width: 7),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: ink,
+          Icon(icon, color: violet, size: 19),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              title,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: ink,
+              ),
             ),
           ),
         ],
@@ -578,204 +959,61 @@ class _HomeScreenState extends State<HomeScreen> {
     ),
   );
 
-  Widget _taskCard(dynamic t) {
-    final active = t['active'] == 1;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 11),
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xffe9ebf2)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .025),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: active
-                      ? const Color(0xffeeeaff)
-                      : const Color(0xfff0f1f5),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Icon(
-                  active ? Icons.radar_rounded : Icons.pause_rounded,
-                  color: active ? violet : muted,
-                  size: 19,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Text(
-                  t['query'],
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    height: 1.35,
-                    fontWeight: FontWeight.w700,
-                    color: ink,
-                  ),
-                ),
-              ),
-              PopupMenuButton<String>(
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.more_horiz_rounded, color: muted),
-                onSelected: (v) {
-                  if (v == 'delete') _deleteTask(t['id'] as int);
-                  if (v == 'run')
-                    _run(() => ApiClient.taskAction(t['id'] as int, 'run'));
-                  if (v == 'toggle')
-                    _run(
-                      () => ApiClient.taskAction(
-                        t['id'] as int,
-                        active ? 'pause' : 'resume',
-                      ),
-                    );
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: 'toggle',
-                    child: Text(active ? 'To‘xtatish' : 'Davom ettirish'),
-                  ),
-                  if (active)
-                    const PopupMenuItem(
-                      value: 'run',
-                      child: Text('Hozir qidirish'),
-                    ),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Text('O‘chirish'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Icon(Icons.schedule_rounded, size: 15, color: muted),
-              const SizedBox(width: 5),
-              Text(
-                'Har ${t['interval_hours']} soatda',
-                style: const TextStyle(fontSize: 12, color: muted),
-              ),
-              const SizedBox(width: 13),
-              const Icon(Icons.auto_awesome_rounded, size: 14, color: violet),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  _capLabel(t['capability'] as String?),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: muted),
-                ),
-              ),
-              if (t['last_run'] != null)
-                Text(
-                  _time(t['last_run']),
-                  style: const TextStyle(fontSize: 11, color: muted),
-                ),
-            ],
-          ),
-          if (t['error'] != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                '${t['error']}',
-                style: const TextStyle(fontSize: 12, color: Color(0xffd44a5a)),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _resultCard(dynamic r) {
-    final sources = (r['sources'] as List).take(4).toList();
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+  Widget _messageBubble(_ChatMessage message) {
+    final isUser = message.user;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 5, 22, 5),
       child: Row(
+        mainAxisAlignment: isUser
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _avatar(small: true),
-          const SizedBox(width: 10),
-          Expanded(
+          if (!isUser) ...[_avatar(small: true), const SizedBox(width: 9)],
+          Flexible(
             child: Container(
-              padding: const EdgeInsets.all(15),
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: const BorderRadius.only(
-                  topRight: Radius.circular(18),
-                  bottomLeft: Radius.circular(18),
-                  bottomRight: Radius.circular(18),
+                color: isUser ? violet : Colors.white,
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(18),
+                  topRight: const Radius.circular(18),
+                  bottomLeft: Radius.circular(isUser ? 18 : 4),
+                  bottomRight: Radius.circular(isUser ? 4 : 18),
                 ),
-                border: Border.all(color: const Color(0xffe8eaf2)),
+                border: isUser
+                    ? null
+                    : Border.all(color: const Color(0xffe8eaf1)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Friday topdi',
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '${_date(r['created'])}  ${_time(r['created'])}',
-                        style: const TextStyle(color: muted, fontSize: 10),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
                   Text(
-                    r['summary'],
-                    style: const TextStyle(
-                      color: ink,
-                      fontSize: 13.5,
+                    message.text,
+                    style: TextStyle(
+                      color: isUser ? Colors.white : ink,
                       height: 1.45,
+                      fontSize: 14,
                     ),
                   ),
-                  if (sources.isNotEmpty) ...[
-                    const SizedBox(height: 11),
+                  if (!isUser && message.sources.isNotEmpty) ...[
+                    const SizedBox(height: 10),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: sources
+                      children: message.sources
+                          .take(4)
                           .map(
-                            (s) => ActionChip(
+                            (source) => ActionChip(
                               visualDensity: VisualDensity.compact,
                               avatar: const Icon(Icons.link_rounded, size: 14),
-                              label: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 150,
-                                ),
-                                child: Text(
-                                  s['title'],
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11),
-                                ),
+                              label: Text(
+                                '${source['title'] ?? 'Manba'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11),
                               ),
-                              onPressed: () => _openUrl(s['url'] as String),
+                              onPressed: () => _openUrl('${source['url']}'),
                             ),
                           )
                           .toList(),
@@ -790,146 +1028,157 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _emptyResults() => Padding(
-    padding: const EdgeInsets.fromLTRB(28, 70, 28, 20),
-    child: Column(
-      children: [
-        Container(
-          width: 64,
-          height: 64,
-          decoration: BoxDecoration(
-            color: const Color(0xffeeeaff),
-            borderRadius: BorderRadius.circular(21),
-          ),
-          child: const Icon(Icons.inbox_rounded, color: violet, size: 30),
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Widget _composer() => SafeArea(
+    top: false,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0xffe1e4ed)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: .035),
+              blurRadius: 16,
+              offset: const Offset(0, 5),
+            ),
+          ],
         ),
-        const SizedBox(height: 16),
-        const Text(
-          'Hali natija yo‘q',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: ink,
-          ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: composer,
+                minLines: 1,
+                maxLines: 5,
+                textInputAction: TextInputAction.newline,
+                decoration: const InputDecoration(
+                  hintText: 'Fridayga yozing...',
+                  border: InputBorder.none,
+                  filled: false,
+                  contentPadding: EdgeInsets.fromLTRB(17, 13, 8, 13),
+                ),
+                onSubmitted: (_) => _send(),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 6, bottom: 6),
+              child: IconButton.filled(
+                onPressed: sending ? null : () => _send(),
+                icon: sending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.arrow_upward_rounded, size: 19),
+                style: IconButton.styleFrom(
+                  backgroundColor: violet,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 7),
-        const Text(
-          'Friday yangi ma’lumot topishi bilan shu yerda xabar beradi.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: muted, height: 1.4, fontSize: 13),
-        ),
-      ],
+      ),
     ),
   );
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: canvas,
-    body: SafeArea(
-      child: Column(
-        children: [
-          _header(),
-          if (loading)
-            const LinearProgressIndicator(
-              minHeight: 2,
-              color: violet,
-              backgroundColor: Colors.transparent,
-            ),
-          Expanded(
-            child: RefreshIndicator(
-              color: violet,
-              onRefresh: refresh,
-              child: ListView(
-                padding: const EdgeInsets.only(top: 4, bottom: 120),
-                children: [
-                  if (error != null)
-                    Container(
-                      margin: const EdgeInsets.fromLTRB(20, 5, 20, 12),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xffffe9ed),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        error!,
-                        style: const TextStyle(
-                          color: Color(0xffb63c4d),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  if (tab == 0) ...[
-                    _hero(),
-                    if (tasks.isEmpty && !loading) _quickStart(),
-                    if (tasks.isNotEmpty) ...[
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(20, 0, 20, 11),
-                        child: Text(
-                          'Aktiv tasklar',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: ink,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ),
-                      ...tasks.map(_taskCard),
-                    ],
-                  ] else ...[
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 12, 20, 15),
-                      child: Text(
-                        'Agent xabarlari',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: ink,
-                          fontSize: 22,
-                          letterSpacing: -.4,
-                        ),
-                      ),
-                    ),
-                    if (results.isEmpty && !loading) _emptyResults(),
-                    ...results.map(_resultCard),
-                  ],
-                ],
+  Widget _chatArea(bool wide) => Column(
+    children: [
+      Container(
+        height: 64,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(bottom: BorderSide(color: Color(0xffe9ebf2))),
+        ),
+        child: Row(
+          children: [
+            if (!wide)
+              Builder(
+                builder: (inner) => IconButton(
+                  icon: const Icon(Icons.menu_rounded, color: muted),
+                  onPressed: () => Scaffold.of(inner).openDrawer(),
+                ),
+              ),
+            Expanded(
+              child: Text(
+                current.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700, color: ink),
               ),
             ),
-          ),
-        ],
+            if (loading)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2, color: violet),
+              ),
+            if (!wide)
+              Builder(
+                builder: (inner) => IconButton(
+                  icon: const Icon(Icons.tune_rounded, color: muted),
+                  onPressed: () => Scaffold.of(inner).openEndDrawer(),
+                ),
+              ),
+          ],
+        ),
       ),
-    ),
-    floatingActionButton: tab == 0
-        ? FloatingActionButton.extended(
-            backgroundColor: violet,
-            foregroundColor: Colors.white,
-            elevation: 5,
-            onPressed: () => createTask(),
-            icon: const Icon(Icons.add_rounded),
-            label: const Text(
-              'Yangi task',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          )
-        : null,
-    floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-    bottomNavigationBar: NavigationBar(
-      height: 72,
-      backgroundColor: Colors.white,
-      indicatorColor: const Color(0xffeeeaff),
-      selectedIndex: tab,
-      onDestinationSelected: (v) => setState(() => tab = v),
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.radar_outlined),
-          selectedIcon: Icon(Icons.radar_rounded, color: violet),
-          label: 'Aktiv tasklar',
+      if (error != null)
+        Container(
+          width: double.infinity,
+          color: const Color(0xffffeef0),
+          padding: const EdgeInsets.all(10),
+          child: Text(
+            error!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xffb63c4d), fontSize: 12),
+          ),
         ),
-        NavigationDestination(
-          icon: Icon(Icons.forum_outlined),
-          selectedIcon: Icon(Icons.forum_rounded, color: violet),
-          label: 'Bildirishnomalar',
+      if (current.messages.isEmpty)
+        _welcome()
+      else
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            itemCount: current.messages.length,
+            itemBuilder: (_, index) => _messageBubble(current.messages[index]),
+          ),
         ),
-      ],
-    ),
+      _composer(),
+    ],
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    return Scaffold(
+      backgroundColor: canvas,
+      drawer: wide ? null : Drawer(child: _chatSidebar()),
+      endDrawer: wide ? null : Drawer(child: _settingsSidebar()),
+      body: SafeArea(
+        child: wide
+            ? Row(
+                children: [
+                  SizedBox(width: 248, child: _chatSidebar()),
+                  Expanded(child: _chatArea(true)),
+                  SizedBox(width: 264, child: _settingsSidebar()),
+                ],
+              )
+            : _chatArea(false),
+      ),
+    );
+  }
 }

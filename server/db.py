@@ -40,7 +40,60 @@ def initialize():
             created REAL NOT NULL,
             UNIQUE(task_id, fingerprint)
         );
+        CREATE TABLE IF NOT EXISTS memory (
+            id INTEGER PRIMARY KEY,
+            owner TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'preference',
+            key TEXT NOT NULL,
+            value TEXT NOT NULL,
+            updated REAL NOT NULL,
+            UNIQUE(owner, key)
+        );
+        CREATE TABLE IF NOT EXISTS runs (
+            id INTEGER PRIMARY KEY,
+            task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            owner TEXT NOT NULL,
+            started REAL NOT NULL,
+            finished REAL,
+            status TEXT NOT NULL,
+            error TEXT,
+            result_id INTEGER,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            output_tokens INTEGER NOT NULL DEFAULT 0,
+            cache_hit INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS usage (
+            id INTEGER PRIMARY KEY,
+            owner TEXT NOT NULL,
+            operation TEXT NOT NULL,
+            task_id INTEGER,
+            created REAL NOT NULL,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            output_tokens INTEGER NOT NULL DEFAULT 0,
+            total_tokens INTEGER NOT NULL DEFAULT 0,
+            cache_hit INTEGER NOT NULL DEFAULT 0,
+            used_search INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS search_cache (
+            cache_key TEXT PRIMARY KEY,
+            owner TEXT NOT NULL,
+            capability TEXT NOT NULL,
+            query TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            sources TEXT NOT NULL,
+            created REAL NOT NULL,
+            expires REAL NOT NULL
+        );
         ''')
         cols = {row['name'] for row in c.execute('PRAGMA table_info(tasks)').fetchall()}
         if 'capability' not in cols:
             c.execute("ALTER TABLE tasks ADD COLUMN capability TEXT NOT NULL DEFAULT 'web_search'")
+        for name, definition in (
+            ('run_count', 'INTEGER NOT NULL DEFAULT 0'),
+            ('failure_count', 'INTEGER NOT NULL DEFAULT 0'),
+            ('last_started', 'REAL'),
+            ('last_error_at', 'REAL'),
+            ('lease_until', 'REAL'),
+        ):
+            if name not in cols:
+                c.execute(f'ALTER TABLE tasks ADD COLUMN {name} {definition}')

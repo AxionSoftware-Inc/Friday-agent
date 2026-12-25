@@ -8,7 +8,14 @@ from http.server import BaseHTTPRequestHandler
 import config
 import db
 import scheduler
-from capabilities import get_capability, list_capabilities
+from capabilities import list_capabilities
+from modules.memory import delete_memory, list_memory, set_memory
+from modules.notifications import result_event
+from modules.chat import ask
+from modules.tasks import create_task, delete_task, list_tasks, task_action
+from modules.tools import list_tools
+from modules.visual import result_card
+from modules.usage import get_usage
 
 logger = logging.getLogger(__name__)
 
@@ -35,18 +42,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, {'status': 'ok', 'model': config.MODEL})
         if self.command == 'GET' and path == ['capabilities']:
             return self.respond(200, list_capabilities())
+        if self.command == 'GET' and path == ['tools']:
+            return self.respond(200, list_tools())
 
         owner = self._authenticate()
         if owner is None:
             return
 
         if self.command == 'GET' and path == ['tasks']:
-            with db.db() as c:
-                rows = c.execute(
-                    'SELECT id,query,capability,interval_hours,active,next_run,last_run,error FROM tasks WHERE owner=? ORDER BY id DESC',
-                    (owner,),
-                ).fetchall()
-            return self.respond(200, [dict(r) for r in rows])
+            return self.respond(200, list_tasks(owner))
 
         if self.command == 'GET' and path == ['results']:
             with db.db() as c:
@@ -56,7 +60,50 @@ class Handler(BaseHTTPRequestHandler):
                     'WHERE results.owner=? ORDER BY results.id DESC LIMIT 100',
                     (owner,),
                 ).fetchall()
-            return self.respond(200, [{**dict(r), 'sources': json.loads(r['sources'])} for r in rows])
+            payload = []
+            for row in rows:
+                item = {**dict(row), 'sources': json.loads(row['sources'])}
+                item['visual'] = result_card(item)
+                payload.append(item)
+            return self.respond(200, payload)
+
+        if self.command == 'GET' and path == ['notifications']:
+            with db.db() as c:
+                rows = c.execute(
+                    'SELECT results.id,task_id,query,tasks.capability,summary,sources,created '
+                    'FROM results JOIN tasks ON tasks.id=results.task_id '
+                    'WHERE results.owner=? ORDER BY results.id DESC LIMIT 100',
+                    (owner,),
+                ).fetchall()
+            return self.respond(200, [result_event(dict(row)) for row in rows])
+
+        if self.command == 'GET' and path == ['memory']:
+            return self.respond(200, list_memory(owner))
+
+        if self.command == 'GET' and path == ['usage']:
+            return self.respond(200, get_usage(owner))
+
+        if self.command == 'GET' and path == ['runs']:
+            with db.db() as c:
+                rows = c.execute(
+                    'SELECT runs.id,task_id,started,finished,status,error,result_id,prompt_tokens,output_tokens,cache_hit '
+                    'FROM runs WHERE owner=? ORDER BY id DESC LIMIT 100',
+                    (owner,),
+                ).fetchall()
+            return self.respond(200, [dict(row) for row in rows])
+
+        if self.command == 'POST' and path == ['chat']:
+            size = int(self.headers.get('Content-Length', '0'))
+            if size > 20000:
+                return self.respond(413, {'error': 'Xabar juda uzun'})
+            data = json.loads(self.rfile.read(size))
+            message = str(data.get('message', '')).strip()
+            if len(message) < 1:
+                return self.respond(400, {'error': 'Xabar bo‘sh bo‘lmasin'})
+            try:
+                return self.respond(200, ask(owner, message))
+            except ValueError as error:
+                return self.respond(502, {'error': str(error)})
 
         if self.command == 'POST' and path == ['tasks']:
             size = int(self.headers.get('Content-Length', '0'))
@@ -65,38 +112,47 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             query, interval = str(data.get('query', '')).strip(), data.get('interval_hours')
             capability = str(data.get('capability', 'web_search')).strip() or 'web_search'
-            if not 3 <= len(query) <= 2000 or interval not in [12, 24]:
-                return self.respond(400, {'error': 'Topshiriq va 12 yoki 24 soatni kiriting'})
-            if get_capability(capability) is None:
-                return self.respond(400, {'error': 'Noto‘g‘ri imkoniyat turi'})
-            with db.db() as c:
-                cursor = c.execute(
-                    'INSERT INTO tasks(owner,query,capability,interval_hours,next_run) VALUES(?,?,?,?,?)',
-                    (owner, query, capability, interval, time.time()),
-                )
-                task_id = cursor.lastrowid
+            try:
+                task_id = create_task(owner, query, capability, interval)
+            except ValueError as error:
+                return self.respond(400, {'error': str(error)})
             return self.respond(201, {'id': task_id})
+
+        if self.command == 'POST' and path == ['memory']:
+            size = int(self.headers.get('Content-Length', '0'))
+            if size > 10000:
+                return self.respond(413, {'error': 'So‘rov juda uzun'})
+            data = json.loads(self.rfile.read(size))
+            try:
+                memory_id = set_memory(
+                    owner,
+                    str(data.get('key', '')),
+                    str(data.get('value', '')),
+                    str(data.get('kind', 'preference')),
+                )
+            except ValueError as error:
+                return self.respond(400, {'error': str(error)})
+            return self.respond(201, {'id': memory_id})
 
         if self.command == 'DELETE' and len(path) == 2 and path[0] == 'tasks' and path[1].isdigit():
             task_id = int(path[1])
-            with db.db() as c:
-                cursor = c.execute('DELETE FROM tasks WHERE id=? AND owner=?', (task_id, owner))
-                if cursor.rowcount == 0:
-                    return self.respond(404, {'error': 'Topilmadi'})
+            if not delete_task(owner, task_id):
+                return self.respond(404, {'error': 'Topilmadi'})
+            return self.respond(200, {'ok': True})
+
+        if self.command == 'DELETE' and len(path) == 2 and path[0] == 'memory' and path[1].isdigit():
+            if not delete_memory(owner, int(path[1])):
+                return self.respond(404, {'error': 'Topilmadi'})
             return self.respond(200, {'ok': True})
 
         if len(path) == 3 and path[0] == 'tasks' and path[1].isdigit() and path[2] in ('pause', 'resume', 'run') and self.command == 'POST':
             task_id = int(path[1])
-            with db.db() as c:
-                task = c.execute('SELECT active FROM tasks WHERE id=? AND owner=?', (task_id, owner)).fetchone()
-                if not task:
-                    return self.respond(404, {'error': 'Topilmadi'})
-                if path[2] == 'run' and not task['active']:
-                    return self.respond(400, {'error': 'Avval topshiriqni yoqing'})
-                if path[2] == 'pause':
-                    c.execute('UPDATE tasks SET active=0 WHERE id=?', (task_id,))
-                else:
-                    c.execute('UPDATE tasks SET active=1,next_run=? WHERE id=?', (time.time(), task_id))
+            ok, message = task_action(owner, task_id, path[2])
+            if not ok:
+                return self.respond(
+                    404 if message == 'Topilmadi' else 400,
+                    {'error': message},
+                )
             if path[2] == 'run':
                 threading.Thread(target=scheduler.run_task, args=(task_id,), daemon=True).start()
             return self.respond(200, {'ok': True})

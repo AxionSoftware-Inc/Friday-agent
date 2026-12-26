@@ -28,6 +28,7 @@ Serverda doimiy ishlaydigan shaxsiy yordamchi va Flutter Android ilovasi. Server
 - `crawler.md` — crawler oqimi, sozlamalar diapazoni va API qo‘llanmasi
 - `tokens.md` — token budget, reservation va usage boshqaruvi
 - `structured.md` — universal `friday.collection.v2` result schema
+- `architecture.md` — DI, queue, repository va browser worker production seams
 - `usage/` — taxminiy token sarfi va cache hit statistikasi
 - `visual/` — text, table, video va link bloklariga ajratilgan presentation schema
 - `visual/` — natijani mobil interfeys uchun `kind`, `label`, `icon` va rang metadata’siga aylantirish
@@ -58,6 +59,10 @@ mazmunini beradi; irreversible task faqat foydalanuvchi tasdig‘idan keyin yara
 - Bir nechta task parallel ishlashi mumkin (`MAX_CONCURRENT_RUNS`, default `2`).
 - Scheduler bounded worker queue ishlatadi (`MAX_QUEUED_RUNS`, default `200`), shu sababli katta yuklamada cheksiz thread yaratilmaydi.
 - SQLite WAL, busy timeout va asosiy task/result/usage/crawler index’lari yoqilgan.
+- `core/` — typed domain models, protocols va composition root (DI container).
+- `repositories/` — SQLite default repository va PostgreSQL adapter.
+- `queue/` — in-process bounded queue yoki `REDIS_URL` bo‘lsa Redis queue.
+- `services/browser_worker.py` — crawler uchun alohida application service boundary.
 - Xato bo‘lsa exponential backoff ishlaydi: 15 daqiqa, 30 daqiqa, 1 soat va hokazo (`RETRY_MAX_SECONDS` bilan chegaralanadi).
 - Muvaffaqiyatli natija `12/24` soatlik interval bo‘yicha keyingi ishga tushishga rejalashtiriladi.
 - Natija oldingi fingerprint bilan solishtiriladi: bir xil bo‘lsa `unchanged`, birinchi topilsa `new`, mazmuni o‘zgarsa `updated` bo‘ladi.

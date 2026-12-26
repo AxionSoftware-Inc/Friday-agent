@@ -5,7 +5,8 @@ from __future__ import annotations
 import config
 from capabilities.base import CapabilityResult
 from capabilities.web_search import call_gemini
-from modules.crawler import cached_seeds, crawl, discovery_due, save_discovery
+from modules.crawler import cached_seeds, discovery_due, save_discovery
+from services.browser_worker import BrowserWorkerService
 from modules.structured import parse_model_result
 from modules.settings import get_crawler_settings
 
@@ -15,6 +16,12 @@ _SEARCH_LANES = (
     ('Rasmiy va primary manbalar', 'tashkilot, kompaniya, universitet, davlat yoki mahsulot egasining rasmiy sayti'),
     ('Lokal va niche manbalar', 'hududiy saytlar, jamoalar, professional tarmoqlar, ochiq kanallar va ixtisoslashgan manbalar'),
 )
+BROWSER_WORKER = BrowserWorkerService()
+
+
+def configure_browser_worker(worker) -> None:
+    global BROWSER_WORKER
+    BROWSER_WORKER = worker
 
 
 def _evidence(pages) -> str:
@@ -88,7 +95,7 @@ def run_deep_search(query: str, objective: str, fields: str, *, owner: str = '',
     discovery_needed = not cached or not task_id or discovery_due(task_id, settings['discovery_recheck_hours'])
 
     if cached and not discovery_needed:
-        pages = crawl(task_id, owner, cached, query)
+        pages = BROWSER_WORKER.crawl(task_id, owner, cached, query)
         changed = [page for page in pages if page.changed and page.content]
         return _analyze_pages(changed, query, objective, fields, owner, task_id) if changed else _unchanged(len(pages), owner)
 
@@ -115,7 +122,7 @@ def run_deep_search(query: str, objective: str, fields: str, *, owner: str = '',
     seeds = _merge_seeds(cached, discovered)
     if task_id:
         save_discovery(task_id, seeds)
-    pages = crawl(task_id, owner, seeds, query) if seeds else []
+    pages = BROWSER_WORKER.crawl(task_id, owner, seeds, query) if seeds else []
     changed = [page for page in pages if page.changed and page.content]
     if changed:
         return _analyze_pages(changed, query, objective, fields, owner, task_id)

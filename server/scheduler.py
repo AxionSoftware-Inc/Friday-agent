@@ -3,7 +3,6 @@ import json
 import logging
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 import config
 import db
@@ -14,12 +13,24 @@ from modules.discovery import remember_sources, unseen_sources
 from modules.memory import get_context
 from modules.tools import execute
 from modules.usage import estimate_tokens, record_usage
+from modules.queue import build_task_queue
 
 logger = logging.getLogger(__name__)
 CLAIM_LOCK = threading.Lock()
 RUNS = threading.BoundedSemaphore(max(1, config.MAX_CONCURRENT_RUNS))
-RUN_QUEUE = threading.BoundedSemaphore(max(1, config.MAX_QUEUED_RUNS))
-EXECUTOR = ThreadPoolExecutor(max_workers=max(1, config.MAX_CONCURRENT_RUNS), thread_name_prefix='agent-worker')
+TASK_QUEUE = None
+
+
+def configure(container) -> None:
+    global TASK_QUEUE
+    TASK_QUEUE = container.task_queue
+
+
+def _queue():
+    global TASK_QUEUE
+    if TASK_QUEUE is None:
+        TASK_QUEUE = build_task_queue()
+    return TASK_QUEUE
 
 
 def _claim(task_id: int) -> tuple[dict, int] | None:
@@ -180,15 +191,13 @@ def scheduler(stop_event):
 
 
 def _queued_run(task_id: int) -> None:
-    try:
-        run_task(task_id)
-    finally:
-        RUN_QUEUE.release()
+    run_task(task_id)
 
 
 def submit_task(task_id: int) -> bool:
     """Submit a task to the bounded worker queue without creating unbounded threads."""
-    if not RUN_QUEUE.acquire(blocking=False):
-        return False
-    EXECUTOR.submit(_queued_run, task_id)
-    return True
+    return _queue().submit(task_id, _queued_run)
+
+
+def start_queue_consumer(stop_event) -> None:
+    _queue().start_consumer(_queued_run, stop_event)

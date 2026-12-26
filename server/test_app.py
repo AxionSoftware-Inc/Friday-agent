@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import config
+import capabilities.deep_search as deep_search
 import db
 import scheduler
 from capabilities.base import CapabilityResult
@@ -258,7 +259,7 @@ class AgentTest(unittest.TestCase):
         })['id']
         with patch('capabilities.deep_search.cached_seeds', return_value=[{'title': 'Seed', 'url': 'https://example.com'}]), \
                 patch('capabilities.deep_search.discovery_due', return_value=False), \
-                patch('capabilities.deep_search.crawl', return_value=[]), \
+                patch.object(deep_search.BROWSER_WORKER, 'crawl', return_value=[]), \
                 patch('capabilities.deep_search.call_gemini') as model:
             result = run_deep_search('cached search', 'find current information', 'title and URL', task_id=task_id)
         self.assertEqual(model.call_count, 0)

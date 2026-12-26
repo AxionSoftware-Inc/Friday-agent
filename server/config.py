@@ -14,6 +14,9 @@ if ENV_FILE.exists():
         os.environ.setdefault(name.strip(), value.strip().strip('"').strip("'"))
 
 DB = os.getenv('AGENT_DB', str(ROOT / 'agent.db'))
+DATABASE_URL = os.getenv('DATABASE_URL', '')
+REDIS_URL = os.getenv('REDIS_URL', '')
+REDIS_QUEUE_NAME = os.getenv('REDIS_QUEUE_NAME', 'friday:tasks')
 KEY = os.getenv('GEMINI_API_KEY', '')
 MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.5-flash-lite')
 PORT = int(os.getenv('PORT', '8080'))

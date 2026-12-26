@@ -587,6 +587,184 @@ class _HomeScreenState extends State<HomeScreen> {
     await refresh();
   }
 
+  String _taskDate(dynamic value) {
+    final seconds = value is num ? value.toDouble() : double.tryParse('$value');
+    if (seconds == null || seconds <= 0) return '—';
+    final date = DateTime.fromMillisecondsSinceEpoch((seconds * 1000).round());
+    return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')} '
+        '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<bool> _confirmDeleteTask(Map<String, dynamic> task) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Taskni o‘chirish?'),
+        content: Text(
+          '“${task['query'] ?? 'Bu task'}” o‘chiriladi. Uning natijalari va cache yozuvlari ham tozalanadi.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('O‘chirish'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _showTaskDetails(Map<String, dynamic> task) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final active = task['active'] == 1;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      active ? Icons.radar_rounded : Icons.pause_circle_outline,
+                      color: active ? AppColors.mint : muted,
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Task tafsilotlari',
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '#${task['id']}',
+                      style: const TextStyle(color: muted),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  '${task['query'] ?? ''}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _taskInfoRow('Holat', active ? 'Faol' : 'To‘xtatilgan'),
+                _taskInfoRow('Qobiliyat', '${task['capability'] ?? 'auto'}'),
+                _taskInfoRow(
+                  'Interval',
+                  'Har ${task['interval_hours'] ?? 24} soat',
+                ),
+                _taskInfoRow('Ishlash soni', '${task['run_count'] ?? 0} marta'),
+                _taskInfoRow('Xatolar', '${task['failure_count'] ?? 0} ta'),
+                _taskInfoRow(
+                  'Oxirgi ishga tushish',
+                  _taskDate(task['last_run']),
+                ),
+                _taskInfoRow(
+                  'Keyingi ishga tushish',
+                  _taskDate(task['next_run']),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          try {
+                            await ApiClient.taskAction(
+                              task['id'] as int,
+                              active ? 'pause' : 'resume',
+                            );
+                            if (mounted) await refresh();
+                            if (sheetContext.mounted) {
+                              Navigator.pop(sheetContext);
+                            }
+                          } catch (error) {
+                            if (mounted) {
+                              _showError('$error');
+                            }
+                          }
+                        },
+                        icon: Icon(
+                          active
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                        ),
+                        label: Text(active ? 'To‘xtatish' : 'Davom ettirish'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.danger,
+                        ),
+                        onPressed: () async {
+                          if (!await _confirmDeleteTask(task)) return;
+                          try {
+                            await _deleteTask(task['id'] as int);
+                            if (sheetContext.mounted) {
+                              Navigator.pop(sheetContext);
+                            }
+                          } catch (error) {
+                            if (mounted) {
+                              _showError('$error');
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        label: const Text('O‘chirish'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _taskInfoRow(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 7),
+    child: Row(
+      children: [
+        SizedBox(
+          width: 150,
+          child: Text(label, style: const TextStyle(color: muted)),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _createTask() async {
     final controller = TextEditingController();
     var interval = 24;
@@ -676,91 +854,134 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       await refresh();
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$error')));
+      }
     }
   }
 
   Future<void> _showTasksPanel() async {
+    await refresh();
+    if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(sheetContext).height * .72,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(22, 8, 22, 4),
-                child: Text(
-                  'Tasklarni kuzatish',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: ink,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, change) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheetContext).height * .72,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 8, 16, 4),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Tasklarni kuzatish',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: ink,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Yangilash',
+                        onPressed: () async {
+                          await refresh();
+                          change(() {});
+                        },
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
-                child: Text(
-                  '${tasks.where((task) => task['active'] == 1).length} ta faol task',
-                  style: const TextStyle(color: muted),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
+                  child: Text(
+                    '${tasks.where((task) => task['active'] == 1).length} ta faol · ${tasks.length} ta jami',
+                    style: const TextStyle(color: muted),
+                  ),
                 ),
-              ),
-              Expanded(
-                child: tasks.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Hali task yo‘q',
-                          style: TextStyle(color: muted),
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        itemCount: tasks.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
-                        itemBuilder: (_, index) {
-                          final task = tasks[index];
-                          final active = task['active'] == 1;
-                          return ListTile(
-                            tileColor: AppColors.canvas,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            leading: Icon(
-                              active
-                                  ? Icons.radar_rounded
-                                  : Icons.pause_rounded,
-                              color: active ? violet : muted,
-                            ),
-                            title: Text(
-                              '${task['query']}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              'Har ${task['interval_hours']} soatda · ${task['run_count'] ?? 0} marta ishladi'
-                              '${(task['failure_count'] ?? 0) > 0 ? ' · ${task['failure_count']} ta xato' : ''}',
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: muted,
+                Expanded(
+                  child: tasks.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Hali task yo‘q',
+                                style: TextStyle(color: muted),
                               ),
-                              onPressed: () async {
-                                await _deleteTask(task['id'] as int);
-                                if (mounted) setState(() {});
-                              },
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(sheetContext);
+                                  _createTask();
+                                },
+                                icon: const Icon(Icons.add_rounded),
+                                label: const Text('Task yaratish'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          itemCount: tasks.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (_, index) {
+                            final task = Map<String, dynamic>.from(
+                              tasks[index] as Map,
+                            );
+                            final active = task['active'] == 1;
+                            return ListTile(
+                              onTap: () => _showTaskDetails(task),
+                              tileColor: AppColors.canvas,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              leading: Icon(
+                                active
+                                    ? Icons.radar_rounded
+                                    : Icons.pause_rounded,
+                                color: active ? violet : muted,
+                              ),
+                              title: Text(
+                                '${task['query']}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                'Har ${task['interval_hours']} soatda · ${task['run_count'] ?? 0} marta ishladi'
+                                '${(task['failure_count'] ?? 0) > 0 ? ' · ${task['failure_count']} ta xato' : ''}',
+                              ),
+                              trailing: IconButton(
+                                tooltip: 'O‘chirish',
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: muted,
+                                ),
+                                onPressed: () async {
+                                  if (!await _confirmDeleteTask(task)) return;
+                                  try {
+                                    await _deleteTask(task['id'] as int);
+                                    change(() {});
+                                  } catch (error) {
+                                    if (mounted) _showError('$error');
+                                  }
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

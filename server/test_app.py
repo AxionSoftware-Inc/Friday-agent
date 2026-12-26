@@ -220,6 +220,38 @@ class AgentTest(unittest.TestCase):
             site.shutdown()
             site.server_close()
 
+    def test_crawler_follows_pagination_chain(self):
+        task_id = self.request('/tasks', {
+            'query': 'pagination test',
+            'capability': 'web_search',
+            'interval_hours': 12,
+        })['id']
+
+        class PaginationHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                page = self.path.rsplit('/', 1)[-1]
+                next_page = {'1': '2', '2': '3'}.get(page)
+                link = f'<a href="/page/{next_page}">Next page</a>' if next_page else ''
+                body = f'<html><title>Page {page}</title><body>Result {page}{link}</body></html>'.encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                return
+
+        site = ThreadingHTTPServer(('127.0.0.1', 0), PaginationHandler)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            root = f'http://127.0.0.1:{site.server_port}/page/1'
+            pages = crawl(task_id, 'owner', [{'url': root}], 'pagination')
+            self.assertEqual([page.title for page in pages[:3]], ['Page 1', 'Page 2', 'Page 3'])
+        finally:
+            site.shutdown()
+            site.server_close()
+
     def test_crawler_settings_can_be_changed_at_runtime(self):
         defaults = self.request('/crawler-settings')
         self.assertEqual(defaults['max_pages'], 30)

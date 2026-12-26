@@ -235,6 +235,14 @@ def _link_score(url: str, query: str) -> int:
     return score
 
 
+def _is_pagination_link(url: str) -> bool:
+    value = url.lower()
+    return bool(re.search(
+        r'([?&](page|p|offset|start|from)=\d+|/page/\d+|/p/\d+|/(next|older|archive)(/|$))',
+        value,
+    ))
+
+
 def _json_ld_text(markup: str) -> str:
     fragments = []
     for raw in _JSON_LD_RE.findall(markup or '')[:12]:
@@ -372,13 +380,22 @@ def crawl(task_id: int | None, owner: str, seeds: list[dict], query: str) -> lis
                 continue
             origin = urllib.parse.urlsplit(url).netloc
             candidates = sorted(page.links, key=lambda item: _link_score(item, query), reverse=True)
-            added = 0
-            for link in candidates:
+            # Pagination is part of the requested result set, not an ordinary
+            # navigation link. Keep it ahead of unrelated links and do not let
+            # links_per_page=1 hide page 2/page 3 from the crawl.
+            pagination = [link for link in candidates if _is_pagination_link(link)]
+            regular = [link for link in candidates if not _is_pagination_link(link)]
+            added_regular = 0
+            for link in pagination + regular:
                 if urllib.parse.urlsplit(link).netloc != origin or link in seen:
                     continue
                 seen.add(link)
-                queue.append((link, depth + 1))
-                added += 1
-                if added >= max(1, settings['links_per_page']):
+                # Pagination remains on the current crawl depth so page 2 -> page 3
+                # chains are followed until max_pages, while unrelated site links
+                # still obey the normal depth limit.
+                queue.append((link, depth if _is_pagination_link(link) else depth + 1))
+                if not _is_pagination_link(link):
+                    added_regular += 1
+                if added_regular >= max(1, settings['links_per_page']):
                     break
     return pages

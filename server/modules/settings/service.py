@@ -24,7 +24,7 @@ _TOKEN_DEFAULTS = {
 }
 
 _LIMITS = {
-    'max_pages': (1, 100),
+    'max_pages': (1, 500),
     'max_depth': (0, 3),
     'max_bytes': (262_144, 5_242_880),
     'links_per_page': (1, 50),

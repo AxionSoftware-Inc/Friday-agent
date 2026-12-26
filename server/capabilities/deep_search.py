@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import config
 from capabilities.base import CapabilityResult
 from capabilities.web_search import call_gemini
@@ -17,6 +19,7 @@ _SEARCH_LANES = (
     ('Lokal va niche manbalar', 'hududiy saytlar, jamoalar, professional tarmoqlar, ochiq kanallar va ixtisoslashgan manbalar'),
 )
 BROWSER_WORKER = BrowserWorkerService()
+logger = logging.getLogger(__name__)
 
 
 def configure_browser_worker(worker) -> None:
@@ -101,6 +104,7 @@ def run_deep_search(query: str, objective: str, fields: str, *, owner: str = '',
 
     discovery_summaries: list[str] = []
     discovered: list[dict] = []
+    discovery_errors: list[str] = []
     for lane, scope in _SEARCH_LANES:
         prompt = (
             'Compact URL discovery pass: ' + lane + '. Yo‘nalish: ' + scope + '. '
@@ -108,14 +112,19 @@ def run_deep_search(query: str, objective: str, fields: str, *, owner: str = '',
             'amaliy manbalarni tanlang. Javobni 12 tagacha seed URL va har biriga qisqa '
             'nom ko‘rinishida bering, uzun xulosa yozmang. Maqsad: ' + objective + '. So‘rov: ' + query
         )
-        summary, found = call_gemini(
-            prompt,
-            use_search=True,
-            owner=owner,
-            operation='discovery',
-            task_id=task_id,
-            max_output_tokens=768,
-        )
+        try:
+            summary, found = call_gemini(
+                prompt,
+                use_search=True,
+                owner=owner,
+                operation='discovery',
+                task_id=task_id,
+                max_output_tokens=768,
+            )
+        except Exception as error:
+            logger.warning('Discovery pass %s failed; continuing with other sources: %s', lane, error)
+            discovery_errors.append(str(error)[:160])
+            continue
         discovery_summaries.append(summary[:1200])
         discovered.extend(found)
 
@@ -128,6 +137,13 @@ def run_deep_search(query: str, objective: str, fields: str, *, owner: str = '',
         return _analyze_pages(changed, query, objective, fields, owner, task_id)
     if pages:
         return _unchanged(len(pages), owner)
+    if discovery_errors and not seeds:
+        return CapabilityResult(
+            summary='Manbalarni qidirish vaqtincha cheklangan; task keyingi siklda avtomatik qayta urinadi.',
+            sources=[],
+            structured={'schema': 'friday.collection.v2', 'version': 2, 'type': 'collection', 'items': [], 'meta': {'count': 0}},
+            metadata={'crawler_pages': 0, 'discovery_errors': discovery_errors, 'usage_recorded': bool(owner)},
+        )
     return CapabilityResult(
         summary='\n\n'.join(discovery_summaries),
         sources=seeds,

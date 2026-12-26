@@ -16,7 +16,7 @@ Sozlamalarni mobil ilovadagi **Boshqaruv → Crawler sozlamalari** orqali o‘zg
 
 | Sozlama | Standart | Ruxsat etilgan qiymat | Ma’nosi |
 |---|---:|---:|---|
-| `max_pages` | 30 | 1–100 | Bitta taskda ko‘riladigan maksimal sahifa |
+| `max_pages` | 30 | 1–500 | Bitta taskda ko‘riladigan maksimal sahifa |
 | `max_depth` | 1 | 0–3 | Seed’dan nechta link darajasigacha yurish |
 | `links_per_page` | 12 | 1–50 | Har sahifadan navbatga olinadigan ichki linklar |
 | `recheck_hours` | 12 | 1–168 | Keshlangan sahifani qayta HTTP tekshirish oralig‘i |

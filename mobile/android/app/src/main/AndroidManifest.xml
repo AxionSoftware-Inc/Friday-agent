@@ -7,6 +7,11 @@
         android:name="${applicationName}"
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher">
+        <!-- Some older tablet GPUs fail to draw Flutter's Vulkan/Impeller
+             surface. Skia keeps the same UI but is more compatible there. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

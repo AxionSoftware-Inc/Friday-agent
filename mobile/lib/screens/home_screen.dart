@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../config.dart';
 import '../services/api_client.dart';
+import 'settings_screen.dart';
 import '../theme/app_theme.dart';
 
 class _ChatMessage {
@@ -282,49 +282,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> configure() async {
-    final prefs = await SharedPreferences.getInstance();
-    final controller = TextEditingController(
-      text: prefs.getString('server') ?? defaultServer,
-    );
     if (!mounted) return;
-    final value = await showDialog<String>(
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Server manzili'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            hintText: 'http://192.168.1.10:8080',
-            helperText: 'Qurilma server bilan bir Wi‑Fi tarmog‘ida bo‘lsin',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Bekor qilish'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Saqlash'),
-          ),
-        ],
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.canvas,
+      builder: (_) => const FractionallySizedBox(
+        heightFactor: .96,
+        child: SettingsScreen(),
       ),
     );
-    controller.dispose();
-    if (value == null) return;
-    final uri = Uri.tryParse(value);
-    if (uri == null ||
-        !['http', 'https'].contains(uri.scheme) ||
-        uri.host.isEmpty) {
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('To‘g‘ri server manzilini kiriting')),
-        );
-      return;
-    }
-    await prefs.setString('server', value);
     await refresh();
   }
 
@@ -446,9 +414,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$error')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
       }
     }
   }
@@ -521,9 +488,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$error')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
       }
     }
   }

@@ -17,9 +17,13 @@ from modules.visual import result_card
 from modules.usage import get_usage
 from modules.settings import (
     get_crawler_settings,
+    get_settings,
+    get_settings_schema,
     get_token_settings,
+    reset_settings,
     update_crawler_settings,
     update_token_settings,
+    update_settings,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,6 +57,33 @@ class Handler(BaseHTTPRequestHandler):
         owner = self._authenticate()
         if owner is None:
             return
+
+        if self.command == 'GET' and path == ['settings']:
+            return self.respond(200, get_settings())
+
+        if self.command == 'GET' and path == ['settings', 'schema']:
+            return self.respond(200, get_settings_schema())
+
+        if self.command == 'POST' and path == ['settings']:
+            size = int(self.headers.get('Content-Length', '0'))
+            if size > 20000:
+                return self.respond(413, {'error': 'Sozlamalar juda uzun'})
+            try:
+                data = json.loads(self.rfile.read(size))
+                return self.respond(200, update_settings(data))
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.respond(400, {'error': str(error)})
+
+        if self.command == 'POST' and path == ['settings', 'reset']:
+            size = int(self.headers.get('Content-Length', '0'))
+            if size > 2000:
+                return self.respond(413, {'error': 'Sozlamalar juda uzun'})
+            try:
+                data = json.loads(self.rfile.read(size) or b'{}')
+                section = data.get('section') if isinstance(data, dict) else None
+                return self.respond(200, reset_settings(section))
+            except (ValueError, json.JSONDecodeError) as error:
+                return self.respond(400, {'error': str(error)})
 
         if self.command == 'GET' and path == ['crawler-settings']:
             return self.respond(200, get_crawler_settings())

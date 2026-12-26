@@ -81,6 +81,32 @@ class ApiClient {
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
+  static Future<Map<String, dynamic>> getSettings() async {
+    final res = await request('/settings');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> getSettingsSchema() async {
+    final res = await request('/settings/schema');
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> updateSettings(
+    Map<String, dynamic> settings,
+  ) async {
+    final res = await request('/settings', method: 'POST', body: settings);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> resetSettings({String? section}) async {
+    final res = await request(
+      '/settings/reset',
+      method: 'POST',
+      body: {'section': ?section},
+    );
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
   static Future<Map<String, dynamic>> updateCrawlerSettings(
     Map<String, int> settings,
   ) async {

@@ -266,6 +266,35 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(updated['max_pages'], 45)
         self.assertEqual(self.request('/crawler-settings')['recheck_hours'], 6)
 
+    def test_settings_snapshot_schema_atomic_update_and_reset(self):
+        snapshot = self.request('/settings')
+        self.assertEqual(snapshot['version'], 1)
+        self.assertIn('crawler', snapshot['sections'])
+        self.assertIn('token', snapshot['sections'])
+
+        schema = self.request('/settings/schema')
+        crawler_keys = {item['key'] for item in schema['sections']['crawler']}
+        self.assertIn('max_pages', crawler_keys)
+        self.assertIn('type', schema['sections']['crawler'][0])
+
+        updated = self.request('/settings', {
+            'crawler': {'max_pages': 44, 'browser_enabled': False},
+            'token': {'max_output': 1024},
+        })
+        self.assertEqual(updated['sections']['crawler']['max_pages'], 44)
+        self.assertFalse(updated['sections']['crawler']['browser_enabled'])
+        self.assertEqual(updated['sections']['token']['max_output'], 1024)
+
+        # Validation happens before the transaction: the valid first value is
+        # not persisted when the second value is invalid.
+        with self.assertRaises(urllib.error.HTTPError):
+            self.request('/settings', {'crawler': {'max_pages': 45, 'max_depth': 99}})
+        self.assertEqual(self.request('/settings')['sections']['crawler']['max_pages'], 44)
+
+        reset = self.request('/settings/reset', {'section': 'crawler'})
+        self.assertEqual(reset['sections']['crawler']['max_pages'], config.CRAWL_MAX_PAGES)
+        self.assertEqual(reset['sections']['token']['max_output'], 1024)
+
     def test_structured_result_and_token_budget_settings(self):
         summary, structured = parse_model_result(
             '{"summary":"Topildi","items":[{"title":"A","organization":"Org","url":"https://example.com/a"}]}',

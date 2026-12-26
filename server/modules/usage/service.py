@@ -17,9 +17,11 @@ def record_usage(
     task_id: int | None = None,
     cache_hit: bool = False,
     used_search: bool = False,
+    prompt_tokens_override: int | None = None,
+    output_tokens_override: int | None = None,
 ) -> None:
-    prompt_tokens = estimate_tokens(prompt)
-    output_tokens = estimate_tokens(output)
+    prompt_tokens = prompt_tokens_override if prompt_tokens_override is not None else estimate_tokens(prompt)
+    output_tokens = output_tokens_override if output_tokens_override is not None else estimate_tokens(output)
     with db.db() as connection:
         connection.execute(
             'INSERT INTO usage(owner,operation,task_id,created,prompt_tokens,output_tokens,total_tokens,cache_hit,used_search) '
@@ -47,4 +49,6 @@ def get_usage(owner: str, days: int = 30) -> dict:
             'COALESCE(SUM(cache_hit),0) AS cache_hits FROM usage WHERE owner=? AND created>=?',
             (owner, since),
         ).fetchone()
-    return {**dict(row), 'days': days}
+    from modules.tokens import budget_status
+
+    return {**dict(row), 'days': days, 'budget': budget_status(owner)}

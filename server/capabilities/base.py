@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 class CapabilityResult:
     summary: str
     sources: list[dict] = field(default_factory=list)
+    structured: dict = field(default_factory=dict)
     metadata: dict = field(default_factory=dict)
 
 
@@ -13,5 +14,5 @@ class Capability:
     label: str = 'Asosiy'
     description: str = ''
 
-    def run(self, query: str) -> CapabilityResult:
+    def run(self, query: str, *, owner: str = '', task_id: int | None = None) -> CapabilityResult:
         raise NotImplementedError

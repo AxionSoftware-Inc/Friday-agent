@@ -24,6 +24,10 @@ Serverda doimiy ishlaydigan shaxsiy yordamchi va Flutter Android ilovasi. Server
 - `cache/` — bir xil qidiruvni qisqa TTL davomida qayta ishlatib token/kvotani tejash
 - `discovery/` — task bo‘yicha ko‘rilgan manba URL/id va sarlavhalarini SQLite’da saqlash, keyingi siklda qayta tahlilni cheklash
 - `capabilities/deep_search.py` — barcha qidiruv turlari uchun umumiy ko‘p manbali discovery engine
+- `crawler/` — robots.txt’ni hurmat qiladigan HTTP crawler, HTML matn/havola ajratish va sahifa snapshotlari
+- `crawler.md` — crawler oqimi, sozlamalar diapazoni va API qo‘llanmasi
+- `tokens.md` — token budget, reservation va usage boshqaruvi
+- `structured.md` — universal `friday.collection.v2` result schema
 - `usage/` — taxminiy token sarfi va cache hit statistikasi
 - `visual/` — text, table, video va link bloklariga ajratilgan presentation schema
 - `visual/` — natijani mobil interfeys uchun `kind`, `label`, `icon` va rang metadata’siga aylantirish
@@ -43,6 +47,8 @@ Chat runtime `plan_request` orqali `chat`, `search_once` yoki `propose_monitorin
 buyrug‘ini tanlaydi. Algoritm xavfsiz bajarish oqimini boshqaradi, Gemini esa javob
 mazmunini beradi; irreversible task faqat foydalanuvchi tasdig‘idan keyin yaratiladi.
 - `GET /usage` — foydalanuvchi token statistikasi
+- `GET/POST /token-settings` — kunlik/oylik token budget va max output sozlamalari
+- `GET/POST /crawler-settings` — crawler limitlari va qayta tekshirish sozlamalari
 - `GET /runs` — task ishga tushish audit logi
 - `GET /results` — `visual` metadata bilan natijalar
 
@@ -50,12 +56,16 @@ mazmunini beradi; irreversible task faqat foydalanuvchi tasdig‘idan keyin yara
 
 - Tasklar lease bilan claim qilinadi, shu sababli bir task bir vaqtda ikki marta ishlamaydi.
 - Bir nechta task parallel ishlashi mumkin (`MAX_CONCURRENT_RUNS`, default `2`).
+- Scheduler bounded worker queue ishlatadi (`MAX_QUEUED_RUNS`, default `200`), shu sababli katta yuklamada cheksiz thread yaratilmaydi.
+- SQLite WAL, busy timeout va asosiy task/result/usage/crawler index’lari yoqilgan.
 - Xato bo‘lsa exponential backoff ishlaydi: 15 daqiqa, 30 daqiqa, 1 soat va hokazo (`RETRY_MAX_SECONDS` bilan chegaralanadi).
 - Muvaffaqiyatli natija `12/24` soatlik interval bo‘yicha keyingi ishga tushishga rejalashtiriladi.
 - Natija oldingi fingerprint bilan solishtiriladi: bir xil bo‘lsa `unchanged`, birinchi topilsa `new`, mazmuni o‘zgarsa `updated` bo‘ladi.
 - Mobil notification faqat yangi yoki o‘zgargan result ID uchun yuboriladi.
 - Takroriy qidiruvlar cache’dan olinadi (`CACHE_TTL_SECONDS`, default 30 daqiqa).
 - Barcha qidiruv turlari uchta mustaqil passda ishlaydi: keng discovery, rasmiy/primary manbalar va lokal/niche manbalar.
+- Discovery URL’lari endi bevosita crawler seed’i bo‘ladi: crawler sahifani yuklaydi, shu domen ichidagi tegishli havolalarni bounded depth bilan ko‘radi va `crawl_pages` jadvaliga hash/ETag/Last-Modified bilan saqlaydi.
+- Faqat yangi yoki kontenti o‘zgargan sahifalar Gemini tahliliga yuboriladi; o‘zgarmagan sahifalar qayta AI tahlil qilinmaydi.
 - `task_sources` jadvali ko‘rilgan e’lonlarni URL/id bo‘yicha eslab qoladi; keyingi 12/24 soatlik siklda ular “oldin ko‘rilgan” sifatida berilib, faqat yangi manbalar natijaga chiqariladi.
 - Xotira konteksti va prompt uzunligi cheklanadi (`MAX_MEMORY_CHARS`, `MAX_PROMPT_CHARS`).
 

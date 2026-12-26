@@ -1,7 +1,6 @@
 import hashlib
 import json
 import logging
-import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
@@ -16,6 +15,12 @@ from modules.tasks import create_task, delete_task, list_tasks, task_action
 from modules.tools import list_tools
 from modules.visual import result_card
 from modules.usage import get_usage
+from modules.settings import (
+    get_crawler_settings,
+    get_token_settings,
+    update_crawler_settings,
+    update_token_settings,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,20 +54,50 @@ class Handler(BaseHTTPRequestHandler):
         if owner is None:
             return
 
+        if self.command == 'GET' and path == ['crawler-settings']:
+            return self.respond(200, get_crawler_settings())
+
+        if self.command == 'POST' and path == ['crawler-settings']:
+            size = int(self.headers.get('Content-Length', '0'))
+            if size > 10000:
+                return self.respond(413, {'error': 'Sozlamalar juda uzun'})
+            data = json.loads(self.rfile.read(size))
+            try:
+                return self.respond(200, update_crawler_settings(data))
+            except ValueError as error:
+                return self.respond(400, {'error': str(error)})
+
+        if self.command == 'GET' and path == ['token-settings']:
+            return self.respond(200, get_token_settings())
+
+        if self.command == 'POST' and path == ['token-settings']:
+            size = int(self.headers.get('Content-Length', '0'))
+            if size > 10000:
+                return self.respond(413, {'error': 'Token sozlamalari juda uzun'})
+            data = json.loads(self.rfile.read(size))
+            try:
+                return self.respond(200, update_token_settings(data))
+            except ValueError as error:
+                return self.respond(400, {'error': str(error)})
+
         if self.command == 'GET' and path == ['tasks']:
             return self.respond(200, list_tasks(owner))
 
         if self.command == 'GET' and path == ['results']:
             with db.db() as c:
                 rows = c.execute(
-                    'SELECT results.id,task_id,query,tasks.capability,summary,sources,change_type,created '
+                    'SELECT results.id,task_id,query,tasks.capability,summary,sources,structured,change_type,created '
                     'FROM results JOIN tasks ON tasks.id=results.task_id '
                     'WHERE results.owner=? ORDER BY results.id DESC LIMIT 100',
                     (owner,),
                 ).fetchall()
             payload = []
             for row in rows:
-                item = {**dict(row), 'sources': json.loads(row['sources'])}
+                item = {
+                    **dict(row),
+                    'sources': json.loads(row['sources']),
+                    'structured': json.loads(row['structured'] or '{}'),
+                }
                 item['visual'] = result_card(item)
                 payload.append(item)
             return self.respond(200, payload)
@@ -70,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == 'GET' and path == ['notifications']:
             with db.db() as c:
                 rows = c.execute(
-                    'SELECT results.id,task_id,query,tasks.capability,summary,sources,change_type,created '
+                    'SELECT results.id,task_id,query,tasks.capability,summary,sources,structured,change_type,created '
                     'FROM results JOIN tasks ON tasks.id=results.task_id '
                     'WHERE results.owner=? ORDER BY results.id DESC LIMIT 100',
                     (owner,),
@@ -79,6 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             for row in rows:
                 item = dict(row)
                 item['sources'] = json.loads(item.get('sources') or '[]')
+                item['structured'] = json.loads(item.get('structured') or '{}')
                 events.append(result_event(item))
             return self.respond(200, events)
 
@@ -159,7 +195,8 @@ class Handler(BaseHTTPRequestHandler):
                     {'error': message},
                 )
             if path[2] == 'run':
-                threading.Thread(target=scheduler.run_task, args=(task_id,), daemon=True).start()
+                if not scheduler.submit_task(task_id):
+                    return self.respond(429, {'error': 'Worker queue band; keyinroq urinib ko‘ring'})
             return self.respond(200, {'ok': True})
 
         return self.respond(404, {'error': 'Topilmadi'})

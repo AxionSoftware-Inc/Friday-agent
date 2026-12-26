@@ -19,7 +19,7 @@ def list_tools() -> list[dict]:
     ]
 
 
-def execute(name: str, query: str, context: str = ''):
+def execute(name: str, query: str, context: str = '', *, owner: str = '', task_id: int | None = None):
     resolved = resolve_capability(query, name)
     capability = get_capability(resolved)
     if capability is None:
@@ -28,6 +28,6 @@ def execute(name: str, query: str, context: str = ''):
     if context.strip():
         full_query += '\nFoydalanuvchi xotirasi:\n' + context.strip()
     full_query = full_query[:config.MAX_PROMPT_CHARS]
-    result = capability.run(full_query)
+    result = capability.run(full_query, owner=owner, task_id=task_id)
     result.metadata.update({'capability': resolved, 'query_chars': len(full_query)})
     return result

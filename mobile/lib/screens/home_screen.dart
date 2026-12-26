@@ -127,6 +127,8 @@ class _HomeScreenState extends State<HomeScreen> {
   List<dynamic> tasks = [];
   List<dynamic> memory = [];
   Map<String, dynamic> usage = {};
+  Map<String, dynamic> crawlerSettings = {};
+  Map<String, dynamic> tokenSettings = {};
   int selectedChat = 0;
   bool loading = true;
   bool sending = false;
@@ -192,12 +194,16 @@ class _HomeScreenState extends State<HomeScreen> {
         ApiClient.getTasks(),
         ApiClient.getMemory().catchError((_) => <dynamic>[]),
         ApiClient.getUsage().catchError((_) => <String, dynamic>{}),
+        ApiClient.getCrawlerSettings().catchError((_) => <String, dynamic>{}),
+        ApiClient.getTokenSettings().catchError((_) => <String, dynamic>{}),
       ]);
       if (!mounted) return;
       setState(() {
         tasks = data[0] as List<dynamic>;
         memory = data[1] as List<dynamic>;
         usage = data[2] as Map<String, dynamic>;
+        crawlerSettings = data[3] as Map<String, dynamic>;
+        tokenSettings = data[4] as Map<String, dynamic>;
         loading = false;
       });
     } catch (_) {
@@ -364,6 +370,162 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     key.dispose();
     value.dispose();
+  }
+
+  Future<void> _configureCrawler() async {
+    final labels = <String, String>{
+      'max_pages': 'Maksimal sahifa',
+      'max_depth': 'Qidiruv chuqurligi',
+      'links_per_page': 'Har sahifadagi linklar',
+      'max_bytes': 'Maksimal sahifa hajmi (bayt)',
+      'browser_enabled': 'Browser render (0 yoki 1)',
+      'browser_wait_ms': 'JS kutish (millisekund)',
+      'discovery_recheck_hours': 'Yangi manbalarni qidirish (soat)',
+      'recheck_hours': 'Qayta tekshirish (soat)',
+      'timeout_seconds': 'Timeout (sekund)',
+    };
+    final controllers = <String, TextEditingController>{
+      for (final key in labels.keys)
+        key: TextEditingController(text: '${crawlerSettings[key] ?? ''}'),
+    };
+    final value = await showDialog<Map<String, int>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Crawler sozlamalari'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final entry in labels.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextField(
+                    controller: controllers[entry.key],
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(labelText: entry.value),
+                  ),
+                ),
+              const Text(
+                'Qiymatlar serverda saqlanadi va keyingi task ishga tushishida ishlaydi.',
+                style: TextStyle(fontSize: 11, color: muted),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = <String, int>{};
+              for (final key in labels.keys) {
+                final number = int.tryParse(controllers[key]!.text.trim());
+                if (number == null) return;
+                parsed[key] = number;
+              }
+              Navigator.pop(dialogContext, parsed);
+            },
+            child: const Text('Saqlash'),
+          ),
+        ],
+      ),
+    );
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+    if (value == null) return;
+    try {
+      await ApiClient.updateCrawlerSettings(value);
+      await refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Crawler sozlamalari saqlandi')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _configureTokens() async {
+    final labels = <String, String>{
+      'daily_budget': 'Kunlik token limiti',
+      'monthly_budget': 'Oylik token limiti',
+      'max_output': 'Bitta AI javobining max tokeni',
+    };
+    final controllers = <String, TextEditingController>{
+      for (final key in labels.keys)
+        key: TextEditingController(text: '${tokenSettings[key] ?? ''}'),
+    };
+    final value = await showDialog<Map<String, int>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Token boshqaruvi'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final entry in labels.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextField(
+                    controller: controllers[entry.key],
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(labelText: entry.value),
+                  ),
+                ),
+              const Text(
+                'Limit oshsa yangi AI chaqiruvi boshlanmaydi; mavjud tasklar retry orqali davom etadi.',
+                style: TextStyle(fontSize: 11, color: muted),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = <String, int>{};
+              for (final key in labels.keys) {
+                final number = int.tryParse(controllers[key]!.text.trim());
+                if (number == null) return;
+                parsed[key] = number;
+              }
+              Navigator.pop(dialogContext, parsed);
+            },
+            child: const Text('Saqlash'),
+          ),
+        ],
+      ),
+    );
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+    if (value == null) return;
+    try {
+      await ApiClient.updateTokenSettings(value);
+      await refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Token sozlamalari saqlandi')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$error')),
+        );
+      }
+    }
   }
 
   Future<void> _showMemoryPanel() async {
@@ -673,6 +835,16 @@ class _HomeScreenState extends State<HomeScreen> {
                   _usageStat('Cache hit', '${usage['cache_hits'] ?? 0}'),
                 ],
               ),
+              const SizedBox(height: 14),
+              Text(
+                'Kunlik qoldiq: ${usage['budget']?['daily_remaining'] ?? '—'} token',
+                style: const TextStyle(color: muted, fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Oylik qoldiq: ${usage['budget']?['monthly_remaining'] ?? '—'} token',
+                style: const TextStyle(color: muted, fontSize: 12),
+              ),
             ],
           ),
         ),
@@ -884,10 +1056,22 @@ class _HomeScreenState extends State<HomeScreen> {
           _showUsagePanel,
         ),
         _menuTile(
+          Icons.token_rounded,
+          'Token boshqaruvi',
+          '${tokenSettings['daily_budget'] ?? 100000} / kun',
+          _configureTokens,
+        ),
+        _menuTile(
           Icons.tune_rounded,
           'Sozlamalar',
           'Server va ulanish',
           configure,
+        ),
+        _menuTile(
+          Icons.travel_explore_rounded,
+          'Crawler sozlamalari',
+          '${crawlerSettings['max_pages'] ?? 30} sahifa / ${crawlerSettings['max_depth'] ?? 1} depth',
+          _configureCrawler,
         ),
         const Spacer(),
         Container(

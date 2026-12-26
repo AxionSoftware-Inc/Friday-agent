@@ -49,11 +49,15 @@ def unseen_sources(task_id: int, sources: list[dict]) -> list[dict]:
         return []
     with db.db() as connection:
         rows = connection.execute(
-            f"SELECT source_key FROM task_sources WHERE task_id=? AND source_key IN ({','.join('?' for _ in keys)})",
+            f"SELECT source_key,content_hash FROM task_sources WHERE task_id=? AND source_key IN ({','.join('?' for _ in keys)})",
             (task_id, *keys),
         ).fetchall()
-    known = {row['source_key'] for row in rows}
-    return [source for source in clean if _source_key(source) not in known]
+    known = {row['source_key']: row['content_hash'] for row in rows}
+    return [
+        source for source in clean
+        if _source_key(source) not in known
+        or (source.get('content_hash') and source.get('content_hash') != known[_source_key(source)])
+    ]
 
 
 def remember_sources(task_id: int, sources: list[dict]) -> None:
@@ -64,12 +68,14 @@ def remember_sources(task_id: int, sources: list[dict]) -> None:
             if not url:
                 continue
             title = re.sub(r'\s+', ' ', str(source.get('title', '')).strip())[:500]
+            content_hash = str(source.get('content_hash', '')).strip()[:128]
             key = _source_key({'title': title, 'url': url})
             connection.execute(
-                'INSERT INTO task_sources(task_id,source_key,title,url,first_seen,last_seen,seen_count) '
-                'VALUES(?,?,?,?,?,?,1) ON CONFLICT(task_id,source_key) DO UPDATE SET '
-                'title=excluded.title,url=excluded.url,last_seen=excluded.last_seen,seen_count=task_sources.seen_count+1',
-                (task_id, key, title, url, now, now),
+                'INSERT INTO task_sources(task_id,source_key,title,url,content_hash,first_seen,last_seen,seen_count) '
+                'VALUES(?,?,?,?,?,?,?,1) ON CONFLICT(task_id,source_key) DO UPDATE SET '
+                'title=excluded.title,url=excluded.url,content_hash=excluded.content_hash,last_seen=excluded.last_seen,'
+                'seen_count=task_sources.seen_count+1',
+                (task_id, key, title, url, content_hash, now, now),
             )
 
 

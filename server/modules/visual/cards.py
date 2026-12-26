@@ -15,9 +15,24 @@ def _sources(value) -> list[dict]:
     return []
 
 
+def _items(value) -> list[dict]:
+    if isinstance(value, dict) and isinstance(value.get('items'), list):
+        return [item for item in value['items'] if isinstance(item, dict)]
+    return []
+
+
+def _cell(item: dict, *keys) -> str:
+    for key in keys:
+        value = item.get(key)
+        if value not in (None, ''):
+            return str(value)
+    return ''
+
+
 def _blocks(result: dict, sources: list[dict]) -> list[dict]:
     capability = result.get('capability', 'web_search')
     blocks = [{'type': 'text', 'text': result.get('summary', '')}]
+    items = _items(result.get('structured'))
     if capability in {'market_search', 'price_monitor', 'job_search', 'event_search'} and sources:
         label = {
             'market_search': 'Topilgan variantlar',
@@ -25,13 +40,22 @@ def _blocks(result: dict, sources: list[dict]) -> list[dict]:
             'job_search': 'Vakansiya manbalari',
             'event_search': 'Tadbir manbalari',
         }[capability]
+        rows = items or sources
         blocks.append({
             'type': 'table',
             'title': label,
-            'columns': ['Nomi', 'Manba'],
+            'columns': ['Nomi', 'Tashkilot/Sotuvchi', 'Sana/Joy', 'Narx', 'Havola'],
             'rows': [
-                {'cells': [source.get('title', 'Manba'), source.get('url', '')]}
-                for source in sources[:7]
+                {
+                    'cells': [
+                        _cell(item, 'title', 'name') or 'Natija',
+                        _cell(item, 'organization', 'company', 'seller', 'source'),
+                        _cell(item, 'date', 'location'),
+                        _cell(item, 'price', 'salary'),
+                        _cell(item, 'url'),
+                    ]
+                }
+                for item in rows[:12]
             ],
         })
     videos = [source for source in sources if 'youtube.com' in str(source.get('url', '')) or 'youtu.be' in str(source.get('url', ''))]
@@ -49,6 +73,23 @@ def _blocks(result: dict, sources: list[dict]) -> list[dict]:
             'items': [
                 {'title': source.get('title', 'Manba'), 'url': source.get('url', '')}
                 for source in sources[:6]
+            ],
+        })
+    if items and capability not in {'market_search', 'price_monitor', 'job_search', 'event_search'}:
+        blocks.append({
+            'type': 'table',
+            'title': 'Strukturali natijalar',
+            'columns': ['Nomi', 'Tashkilot', 'Sana/Joy', 'Havola'],
+            'rows': [
+                {
+                    'cells': [
+                        _cell(item, 'title', 'name') or 'Natija',
+                        _cell(item, 'organization', 'company', 'source'),
+                        _cell(item, 'date', 'location'),
+                        _cell(item, 'url'),
+                    ]
+                }
+                for item in items[:12]
             ],
         })
     return blocks

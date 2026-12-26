@@ -4,7 +4,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,9 +12,12 @@ import config
 import db
 import scheduler
 from capabilities.base import CapabilityResult
+from capabilities.deep_search import run_deep_search
 from capabilities.registry import REGISTRY
 from handler import Handler
 from modules.discovery import append_seen_context, remember_sources, unseen_sources
+from modules.crawler import crawl
+from modules.structured import parse_model_result
 
 
 class AgentTest(unittest.TestCase):
@@ -177,6 +180,89 @@ class AgentTest(unittest.TestCase):
         remember_sources(task_id, [source])
         self.assertEqual(unseen_sources(task_id, [source]), [])
         self.assertIn('jobs.example/item/42', append_seen_context(task_id, ''))
+
+    def test_crawler_snapshots_pages_and_detects_changes(self):
+        task_id = self.request('/tasks', {
+            'query': 'universal crawler test',
+            'capability': 'web_search',
+            'interval_hours': 12,
+        })['id']
+        state = {'body': '<html><title>First</title><body>Alpha content</body></html>'}
+
+        class SiteHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = state['body'].encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                return
+
+        site = ThreadingHTTPServer(('127.0.0.1', 0), SiteHandler)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            url = f'http://127.0.0.1:{site.server_port}/item'
+            first = crawl(task_id, 'owner', [{'url': url}], 'alpha')
+            self.assertEqual(len(first), 1)
+            self.assertTrue(first[0].changed)
+            second = crawl(task_id, 'owner', [{'url': url}], 'alpha')
+            self.assertFalse(second[0].changed)
+            with db.db() as connection:
+                connection.execute('UPDATE crawl_pages SET fetched_at=0 WHERE task_id=?', (task_id,))
+            state['body'] = '<html><title>Updated</title><body>Beta content</body></html>'
+            third = crawl(task_id, 'owner', [{'url': url}], 'beta')
+            self.assertTrue(third[0].changed)
+        finally:
+            site.shutdown()
+            site.server_close()
+
+    def test_crawler_settings_can_be_changed_at_runtime(self):
+        defaults = self.request('/crawler-settings')
+        self.assertEqual(defaults['max_pages'], 30)
+        updated = self.request('/crawler-settings', {
+            'max_pages': 45,
+            'max_depth': 2,
+            'links_per_page': 18,
+            'max_bytes': 2_097_152,
+            'recheck_hours': 6,
+            'timeout_seconds': 30,
+        })
+        self.assertEqual(updated['max_pages'], 45)
+        self.assertEqual(self.request('/crawler-settings')['recheck_hours'], 6)
+
+    def test_structured_result_and_token_budget_settings(self):
+        summary, structured = parse_model_result(
+            '{"summary":"Topildi","items":[{"title":"A","organization":"Org","url":"https://example.com/a"}]}',
+            [],
+        )
+        self.assertEqual(summary, 'Topildi')
+        self.assertEqual(structured['items'][0]['organization'], 'Org')
+        defaults = self.request('/token-settings')
+        self.assertEqual(defaults['max_output'], 2048)
+        updated = self.request('/token-settings', {
+            'daily_budget': 150000,
+            'monthly_budget': 3000000,
+            'max_output': 4096,
+        })
+        self.assertEqual(updated['daily_budget'], 150000)
+        self.assertEqual(self.request('/usage')['budget']['max_output'], 4096)
+
+    def test_deep_search_reuses_seed_index_without_discovery_calls(self):
+        task_id = self.request('/tasks', {
+            'query': 'universal cached search',
+            'capability': 'web_search',
+            'interval_hours': 12,
+        })['id']
+        with patch('capabilities.deep_search.cached_seeds', return_value=[{'title': 'Seed', 'url': 'https://example.com'}]), \
+                patch('capabilities.deep_search.discovery_due', return_value=False), \
+                patch('capabilities.deep_search.crawl', return_value=[]), \
+                patch('capabilities.deep_search.call_gemini') as model:
+            result = run_deep_search('cached search', 'find current information', 'title and URL', task_id=task_id)
+        self.assertEqual(model.call_count, 0)
+        self.assertEqual(result.metadata['changed_pages'], 0)
 
     def test_chat_search_returns_rich_presentation_blocks(self):
         mock_result = CapabilityResult(

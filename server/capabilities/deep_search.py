@@ -8,6 +8,7 @@ import config
 from capabilities.base import CapabilityResult
 from capabilities.web_search import call_gemini
 from modules.crawler import cached_seeds, discovery_due, save_discovery
+from modules.search_engine import search_web
 from services.browser_worker import BrowserWorkerService
 from modules.structured import parse_model_result
 from modules.settings import get_crawler_settings
@@ -124,9 +125,22 @@ def run_deep_search(query: str, objective: str, fields: str, *, owner: str = '',
         except Exception as error:
             logger.warning('Discovery pass %s failed; continuing with other sources: %s', lane, error)
             discovery_errors.append(str(error)[:160])
+            # Google Search grounding has a separate quota from ordinary model
+            # calls.  Once it returns 429, stop spending three more calls and
+            # use the no-key public search fallback below.
+            if 'HTTP 429' in str(error):
+                break
             continue
         discovery_summaries.append(summary[:1200])
         discovered.extend(found)
+
+    if not discovered:
+        fallback = search_web(query, limit=min(settings['max_pages'], 12))
+        if fallback:
+            logger.info('Using public search fallback; discovered %s URLs', len(fallback))
+            discovered.extend(fallback)
+        else:
+            discovery_errors.append('Public search fallback natija qaytarmadi')
 
     seeds = _merge_seeds(cached, discovered)
     if task_id:
@@ -138,6 +152,35 @@ def run_deep_search(query: str, objective: str, fields: str, *, owner: str = '',
     if pages:
         return _unchanged(len(pages), owner)
     if discovery_errors and not seeds:
+        # A free Gemini key can temporarily exhaust only the Search grounding
+        # quota.  Keep the chat usable by asking the ordinary model for a
+        # clearly-labelled best-effort answer instead of returning a server
+        # error.  It never invents links and tells the user that live sources
+        # were unavailable.
+        try:
+            fallback_prompt = (
+                'Internet qidiruvi vaqtincha mavjud emas. Foydalanuvchiga quyidagi '
+                'so‘rov bo‘yicha umumiy, ehtiyotkor va foydali yo‘l-yo‘riq bering. '
+                'Hozirgi faktlar, ish eʼlonlari, narxlar yoki havolalarni uydirmang; '
+                'aniq tasdiqlanmagan narsani shunday belgilang. O‘zbek tilida yozing. '
+                'So‘rov: ' + query
+            )
+            summary, _ = call_gemini(
+                fallback_prompt[:config.MAX_PROMPT_CHARS],
+                use_search=False,
+                owner=owner,
+                operation='search_fallback',
+                task_id=task_id,
+            )
+            summary += '\n\n_Eslatma: jonli qidiruv kvotasi vaqtincha band; keyingi urinishda manbalar bilan qayta tekshiriladi._'
+            return CapabilityResult(
+                summary=summary,
+                sources=[],
+                structured={'schema': 'friday.collection.v2', 'version': 2, 'type': 'collection', 'items': [], 'meta': {'count': 0}},
+                metadata={'crawler_pages': 0, 'fallback': True, 'discovery_errors': discovery_errors, 'usage_recorded': bool(owner)},
+            )
+        except Exception as error:
+            logger.warning('Model-only search fallback failed: %s', error)
         return CapabilityResult(
             summary='Manbalarni qidirish vaqtincha cheklangan; task keyingi siklda avtomatik qayta urinadi.',
             sources=[],

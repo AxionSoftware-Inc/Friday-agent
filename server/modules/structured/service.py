@@ -14,6 +14,12 @@ _ALIASES = {
     'status': ('status', 'availability', 'state'),
     'description': ('description', 'summary', 'snippet', 'text'),
     'url': ('url', 'link', 'href', 'apply_url'),
+    'thumbnail': ('thumbnail', 'thumbnail_url', 'poster'),
+    'image_url': ('image_url', 'image', 'imageUrl'),
+    'media_type': ('media_type', 'mediaType', 'kind'),
+    'mime_type': ('mime_type', 'mime'),
+    'file_name': ('file_name', 'filename'),
+    'file_size': ('file_size', 'size'),
 }
 
 

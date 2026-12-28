@@ -92,7 +92,7 @@ class _AnimatedMessageState extends State<_AnimatedMessage>
     curve: AppMotion.curve,
   );
   late final Animation<Offset> slide = Tween<Offset>(
-    begin: const Offset(0, .06),
+    begin: Offset(0, .06),
     end: Offset.zero,
   ).animate(CurvedAnimation(parent: controller, curve: AppMotion.curve));
 
@@ -110,17 +110,27 @@ class _AnimatedMessageState extends State<_AnimatedMessage>
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.isDark = false, this.onToggleTheme});
+
+  final bool isDark;
+  final VoidCallback? onToggleTheme;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // Compatibility aliases keep this screen readable; values live in AppTheme.
-  static const ink = AppColors.ink;
-  static const muted = AppColors.muted;
-  static const violet = AppColors.violet;
-  static const canvas = AppColors.canvas;
+  Color get ink => Theme.of(context).colorScheme.onSurface;
+  Color get muted => Theme.of(context).colorScheme.onSurfaceVariant;
+  Color get violet => Theme.of(context).colorScheme.primary;
+  Color get onPrimary => Theme.of(context).colorScheme.onPrimary;
+  Color get canvas => Theme.of(context).scaffoldBackgroundColor;
+  Color get surface => Theme.of(context).colorScheme.surface;
+  Color get line => Theme.of(context).dividerColor;
+  Color get border => Theme.of(context).colorScheme.outlineVariant;
+  Color get soft => Theme.of(context).colorScheme.surfaceContainerHighest;
+  Color get danger => Theme.of(context).colorScheme.error;
+  Color get dangerSoft => danger.withValues(alpha: .12);
 
   final composer = TextEditingController();
   List<_ChatSession> chats = [];
@@ -266,13 +276,16 @@ class _HomeScreenState extends State<HomeScreen> {
         sending = false;
       });
       await _saveChats();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
+      final detail = error.toString().replaceFirst('Exception: ', '').trim();
       setState(() {
         current.messages.add(
           _ChatMessage(
             user: false,
-            text: 'Ulanishda xatolik yuz berdi. Serverni tekshirib, qayta urinib ko‘ring.',
+            text: detail.isEmpty
+                ? 'Ulanishda xatolik yuz berdi. Serverni tekshirib, qayta urinib ko‘ring.'
+                : 'Ulanishda xatolik: $detail',
           ),
         );
         sending = false;
@@ -287,11 +300,9 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: AppColors.canvas,
-      builder: (_) => const FractionallySizedBox(
-        heightFactor: .96,
-        child: SettingsScreen(),
-      ),
+      backgroundColor: canvas,
+      builder: (_) =>
+          FractionallySizedBox(heightFactor: .96, child: SettingsScreen()),
     );
     await refresh();
   }
@@ -302,32 +313,32 @@ class _HomeScreenState extends State<HomeScreen> {
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Xotiraga qo‘shish'),
+        title: Text('Xotiraga qo‘shish'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: key,
-              decoration: const InputDecoration(labelText: 'Nomi'),
+              decoration: InputDecoration(labelText: 'Nomi'),
             ),
-            const SizedBox(height: 10),
+            SizedBox(height: 10),
             TextField(
               controller: value,
-              decoration: const InputDecoration(labelText: 'Qiymati'),
+              decoration: InputDecoration(labelText: 'Qiymati'),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Bekor'),
+            child: Text('Bekor'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(
               dialogContext,
               key.text.trim().isNotEmpty && value.text.trim().isNotEmpty,
             ),
-            child: const Text('Saqlash'),
+            child: Text('Saqlash'),
           ),
         ],
       ),
@@ -359,21 +370,21 @@ class _HomeScreenState extends State<HomeScreen> {
     final value = await showDialog<Map<String, int>>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Crawler sozlamalari'),
+        title: Text('Crawler sozlamalari'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final entry in labels.entries)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
+                  padding: EdgeInsets.only(bottom: 10),
                   child: TextField(
                     controller: controllers[entry.key],
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(labelText: entry.value),
                   ),
                 ),
-              const Text(
+              Text(
                 'Qiymatlar serverda saqlanadi va keyingi task ishga tushishida ishlaydi.',
                 style: TextStyle(fontSize: 11, color: muted),
               ),
@@ -383,7 +394,7 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Bekor qilish'),
+            child: Text('Bekor qilish'),
           ),
           FilledButton(
             onPressed: () {
@@ -395,7 +406,7 @@ class _HomeScreenState extends State<HomeScreen> {
               }
               Navigator.pop(dialogContext, parsed);
             },
-            child: const Text('Saqlash'),
+            child: Text('Saqlash'),
           ),
         ],
       ),
@@ -408,9 +419,9 @@ class _HomeScreenState extends State<HomeScreen> {
       await ApiClient.updateCrawlerSettings(value);
       await refresh();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Crawler sozlamalari saqlandi')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Crawler sozlamalari saqlandi')));
       }
     } catch (error) {
       if (mounted) {
@@ -433,21 +444,21 @@ class _HomeScreenState extends State<HomeScreen> {
     final value = await showDialog<Map<String, int>>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Token boshqaruvi'),
+        title: Text('Token boshqaruvi'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               for (final entry in labels.entries)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
+                  padding: EdgeInsets.only(bottom: 10),
                   child: TextField(
                     controller: controllers[entry.key],
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(labelText: entry.value),
                   ),
                 ),
-              const Text(
+              Text(
                 'Limit oshsa yangi AI chaqiruvi boshlanmaydi; mavjud tasklar retry orqali davom etadi.',
                 style: TextStyle(fontSize: 11, color: muted),
               ),
@@ -457,7 +468,7 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Bekor qilish'),
+            child: Text('Bekor qilish'),
           ),
           FilledButton(
             onPressed: () {
@@ -469,7 +480,7 @@ class _HomeScreenState extends State<HomeScreen> {
               }
               Navigator.pop(dialogContext, parsed);
             },
-            child: const Text('Saqlash'),
+            child: Text('Saqlash'),
           ),
         ],
       ),
@@ -482,9 +493,9 @@ class _HomeScreenState extends State<HomeScreen> {
       await ApiClient.updateTokenSettings(value);
       await refresh();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Token sozlamalari saqlandi')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Token sozlamalari saqlandi')));
       }
     } catch (error) {
       if (mounted) {
@@ -505,7 +516,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(22, 8, 22, 4),
                 child: Text(
                   'Xotira',
@@ -516,7 +527,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(22, 0, 22, 16),
                 child: Text(
                   'Friday siz aytgan doimiy ma’lumotlarni shu yerda saqlaydi.',
@@ -525,32 +536,30 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               Expanded(
                 child: memory.isEmpty
-                    ? const Center(
+                    ? Center(
                         child: Text(
                           'Xotira hozircha bo‘sh',
                           style: TextStyle(color: muted),
                         ),
                       )
                     : ListView.separated(
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        padding: EdgeInsets.symmetric(horizontal: 18),
                         itemCount: memory.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        separatorBuilder: (_, __) => SizedBox(height: 8),
                         itemBuilder: (_, index) {
                           final item = memory[index];
                           return ListTile(
-                            tileColor: AppColors.canvas,
+                            tileColor: canvas,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
                             title: Text(
                               '${item['key']}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
+                              style: TextStyle(fontWeight: FontWeight.w700),
                             ),
                             subtitle: Text('${item['value']}'),
                             trailing: IconButton(
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.delete_outline_rounded,
                                 color: muted,
                               ),
@@ -565,13 +574,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
               ),
               Padding(
-                padding: const EdgeInsets.all(18),
+                padding: EdgeInsets.all(18),
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
                     onPressed: _addMemory,
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Xotira qo‘shish'),
+                    icon: Icon(Icons.add_rounded),
+                    label: Text('Xotira qo‘shish'),
                   ),
                 ),
               ),
@@ -599,19 +608,19 @@ class _HomeScreenState extends State<HomeScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Taskni o‘chirish?'),
+        title: Text('Taskni o‘chirish?'),
         content: Text(
           '“${task['query'] ?? 'Bu task'}” o‘chiriladi. Uning natijalari va cache yozuvlari ham tozalanadi.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Bekor qilish'),
+            child: Text('Bekor qilish'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            style: FilledButton.styleFrom(backgroundColor: danger),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('O‘chirish'),
+            child: Text('O‘chirish'),
           ),
         ],
       ),
@@ -628,7 +637,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final active = task['active'] == 1;
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
+            padding: EdgeInsets.fromLTRB(22, 8, 22, 28),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -637,10 +646,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     Icon(
                       active ? Icons.radar_rounded : Icons.pause_circle_outline,
-                      color: active ? AppColors.mint : muted,
+                      color: active ? ink : muted,
                     ),
-                    const SizedBox(width: 10),
-                    const Expanded(
+                    SizedBox(width: 10),
+                    Expanded(
                       child: Text(
                         'Task tafsilotlari',
                         style: TextStyle(
@@ -649,21 +658,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                     ),
-                    Text(
-                      '#${task['id']}',
-                      style: const TextStyle(color: muted),
-                    ),
+                    Text('#${task['id']}', style: TextStyle(color: muted)),
                   ],
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: 14),
                 Text(
                   '${task['query'] ?? ''}',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: 14),
+                SizedBox(height: 14),
                 _taskInfoRow('Holat', active ? 'Faol' : 'To‘xtatilgan'),
                 _taskInfoRow('Qobiliyat', '${task['capability'] ?? 'auto'}'),
                 _taskInfoRow(
@@ -680,7 +683,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   'Keyingi ishga tushish',
                   _taskDate(task['next_run']),
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: 16),
                 Row(
                   children: [
                     Expanded(
@@ -709,12 +712,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         label: Text(active ? 'To‘xtatish' : 'Davom ettirish'),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    SizedBox(width: 10),
                     Expanded(
                       child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.danger,
-                        ),
+                        style: FilledButton.styleFrom(backgroundColor: danger),
                         onPressed: () async {
                           if (!await _confirmDeleteTask(task)) return;
                           try {
@@ -728,8 +729,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             }
                           }
                         },
-                        icon: const Icon(Icons.delete_outline_rounded),
-                        label: const Text('O‘chirish'),
+                        icon: Icon(Icons.delete_outline_rounded),
+                        label: Text('O‘chirish'),
                       ),
                     ),
                   ],
@@ -743,18 +744,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _taskInfoRow(String label, String value) => Padding(
-    padding: const EdgeInsets.only(bottom: 7),
+    padding: EdgeInsets.only(bottom: 7),
     child: Row(
       children: [
         SizedBox(
           width: 150,
-          child: Text(label, style: const TextStyle(color: muted)),
+          child: Text(label, style: TextStyle(color: muted)),
         ),
         Expanded(
-          child: Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
+          child: Text(value, style: TextStyle(fontWeight: FontWeight.w600)),
         ),
       ],
     ),
@@ -784,7 +782,7 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Yangi monitoring',
                 style: TextStyle(
                   fontSize: 22,
@@ -792,12 +790,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: ink,
                 ),
               ),
-              const SizedBox(height: 6),
-              const Text(
+              SizedBox(height: 6),
+              Text(
                 'Friday bu so‘rovni belgilangan vaqtda qayta bajaradi.',
                 style: TextStyle(color: muted),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: 16),
               TextField(
                 controller: controller,
                 autofocus: true,
@@ -813,7 +811,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 onChanged: (_) => change(() {}),
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
@@ -827,7 +825,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           change(() => interval = value.first),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  SizedBox(width: 10),
                   FilledButton(
                     onPressed: controller.text.trim().length >= 3
                         ? () => Navigator.pop(sheetContext, {
@@ -835,7 +833,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             'interval': interval,
                           })
                         : null,
-                    child: const Text('Saqlash'),
+                    child: Text('Saqlash'),
                   ),
                 ],
               ),
@@ -876,10 +874,10 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 8, 16, 4),
+                  padding: EdgeInsets.fromLTRB(22, 8, 16, 4),
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Tasklarni kuzatish',
                           style: TextStyle(
@@ -895,16 +893,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           await refresh();
                           change(() {});
                         },
-                        icon: const Icon(Icons.refresh_rounded),
+                        icon: Icon(Icons.refresh_rounded),
                       ),
                     ],
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
+                  padding: EdgeInsets.fromLTRB(22, 0, 22, 16),
                   child: Text(
                     '${tasks.where((task) => task['active'] == 1).length} ta faol · ${tasks.length} ta jami',
-                    style: const TextStyle(color: muted),
+                    style: TextStyle(color: muted),
                   ),
                 ),
                 Expanded(
@@ -913,27 +911,26 @@ class _HomeScreenState extends State<HomeScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text(
+                              Text(
                                 'Hali task yo‘q',
                                 style: TextStyle(color: muted),
                               ),
-                              const SizedBox(height: 10),
+                              SizedBox(height: 10),
                               OutlinedButton.icon(
                                 onPressed: () {
                                   Navigator.pop(sheetContext);
                                   _createTask();
                                 },
-                                icon: const Icon(Icons.add_rounded),
-                                label: const Text('Task yaratish'),
+                                icon: Icon(Icons.add_rounded),
+                                label: Text('Task yaratish'),
                               ),
                             ],
                           ),
                         )
                       : ListView.separated(
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          padding: EdgeInsets.symmetric(horizontal: 18),
                           itemCount: tasks.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 8),
+                          separatorBuilder: (_, __) => SizedBox(height: 8),
                           itemBuilder: (_, index) {
                             final task = Map<String, dynamic>.from(
                               tasks[index] as Map,
@@ -941,7 +938,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             final active = task['active'] == 1;
                             return ListTile(
                               onTap: () => _showTaskDetails(task),
-                              tileColor: AppColors.canvas,
+                              tileColor: canvas,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14),
                               ),
@@ -962,7 +959,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               trailing: IconButton(
                                 tooltip: 'O‘chirish',
-                                icon: const Icon(
+                                icon: Icon(
                                   Icons.delete_outline_rounded,
                                   color: muted,
                                 ),
@@ -994,12 +991,12 @@ class _HomeScreenState extends State<HomeScreen> {
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
+          padding: EdgeInsets.fromLTRB(22, 8, 22, 28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Token sarfi',
                 style: TextStyle(
                   fontSize: 22,
@@ -1007,30 +1004,30 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: ink,
                 ),
               ),
-              const SizedBox(height: 6),
-              const Text(
+              SizedBox(height: 6),
+              Text(
                 'Taxminiy hisob: prompt va javob uzunligiga asoslangan.',
                 style: TextStyle(color: muted),
               ),
-              const SizedBox(height: 18),
+              SizedBox(height: 18),
               Row(
                 children: [
                   _usageStat('So‘rovlar', '${usage['requests'] ?? 0}'),
-                  const SizedBox(width: 10),
+                  SizedBox(width: 10),
                   _usageStat('Jami token', '${usage['total_tokens'] ?? 0}'),
-                  const SizedBox(width: 10),
+                  SizedBox(width: 10),
                   _usageStat('Cache hit', '${usage['cache_hits'] ?? 0}'),
                 ],
               ),
-              const SizedBox(height: 14),
+              SizedBox(height: 14),
               Text(
                 'Kunlik qoldiq: ${usage['budget']?['daily_remaining'] ?? '—'} token',
-                style: const TextStyle(color: muted, fontSize: 12),
+                style: TextStyle(color: muted, fontSize: 12),
               ),
-              const SizedBox(height: 4),
+              SizedBox(height: 4),
               Text(
                 'Oylik qoldiq: ${usage['budget']?['monthly_remaining'] ?? '—'} token',
-                style: const TextStyle(color: muted, fontSize: 12),
+                style: TextStyle(color: muted, fontSize: 12),
               ),
             ],
           ),
@@ -1041,7 +1038,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _usageStat(String label, String value) => Expanded(
     child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+      padding: EdgeInsets.symmetric(vertical: 14, horizontal: 10),
       decoration: BoxDecoration(
         color: canvas,
         borderRadius: BorderRadius.circular(14),
@@ -1050,14 +1047,14 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
               color: violet,
             ),
           ),
-          const SizedBox(height: 3),
-          Text(label, style: const TextStyle(fontSize: 11, color: muted)),
+          SizedBox(height: 3),
+          Text(label, style: TextStyle(fontSize: 11, color: muted)),
         ],
       ),
     ),
@@ -1067,36 +1064,34 @@ class _HomeScreenState extends State<HomeScreen> {
     width: small ? 30 : 38,
     height: small ? 30 : 38,
     decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        colors: [AppColors.avatarStart, AppColors.avatarEnd],
-      ),
+      gradient: LinearGradient(colors: [violet, violet.withValues(alpha: .72)]),
       borderRadius: BorderRadius.circular(small ? 10 : 12),
       boxShadow: [
         BoxShadow(
-          color: AppColors.violet.withValues(alpha: .18),
+          color: violet.withValues(alpha: .18),
           blurRadius: small ? 8 : 14,
-          offset: const Offset(0, 5),
+          offset: Offset(0, 5),
         ),
       ],
     ),
     child: Icon(
       Icons.auto_awesome_rounded,
-      color: AppColors.white,
+      color: onPrimary,
       size: small ? 16 : 20,
     ),
   );
 
   Widget _chatSidebar() => Container(
-    color: AppColors.white,
-    padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
+    color: surface,
+    padding: EdgeInsets.fromLTRB(14, 18, 14, 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             _avatar(),
-            const SizedBox(width: 10),
-            const Text(
+            SizedBox(width: 10),
+            Text(
               'Friday',
               style: TextStyle(
                 fontSize: 20,
@@ -1106,22 +1101,22 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: 20),
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
             onPressed: _newChat,
-            icon: const Icon(Icons.add_rounded, size: 19),
-            label: const Text('Yangi chat'),
+            icon: Icon(Icons.add_rounded, size: 19),
+            label: Text('Yangi chat'),
             style: FilledButton.styleFrom(
               backgroundColor: violet,
-              foregroundColor: AppColors.white,
-              padding: const EdgeInsets.symmetric(vertical: 13),
+              foregroundColor: onPrimary,
+              padding: EdgeInsets.symmetric(vertical: 13),
             ),
           ),
         ),
-        const SizedBox(height: 20),
-        const Padding(
+        SizedBox(height: 20),
+        Padding(
           padding: EdgeInsets.symmetric(horizontal: 8),
           child: Text(
             'Chatlar',
@@ -1132,16 +1127,16 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        SizedBox(height: 8),
         Expanded(
           child: ListView.separated(
             itemCount: chats.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 2),
+            separatorBuilder: (_, __) => SizedBox(height: 2),
             itemBuilder: (_, index) => AnimatedContainer(
               duration: AppMotion.fast,
               curve: AppMotion.curve,
               decoration: BoxDecoration(
-                color: index == selectedChat ? AppColors.violetSoft : null,
+                color: index == selectedChat ? soft : null,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: ListTile(
@@ -1171,15 +1166,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        const Divider(height: 20),
+        Divider(height: 20),
         ListTile(
           dense: true,
-          leading: const Icon(
-            Icons.delete_sweep_outlined,
-            color: muted,
-            size: 19,
-          ),
-          title: const Text(
+          leading: Icon(Icons.delete_sweep_outlined, color: muted, size: 19),
+          title: Text(
             'Chatlarni tozalash',
             style: TextStyle(fontSize: 13, color: muted),
           ),
@@ -1201,12 +1192,12 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   Widget _settingsSidebar() => Container(
-    color: AppColors.white,
-    padding: const EdgeInsets.fromLTRB(14, 22, 14, 14),
+    color: surface,
+    padding: EdgeInsets.fromLTRB(14, 22, 14, 14),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(horizontal: 8),
           child: Text(
             'Boshqaruv',
@@ -1217,7 +1208,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 18),
+        SizedBox(height: 18),
         _menuTile(
           Icons.radar_rounded,
           'Tasklarni kuzatish',
@@ -1260,16 +1251,16 @@ class _HomeScreenState extends State<HomeScreen> {
           '${crawlerSettings['max_pages'] ?? 30} sahifa / ${crawlerSettings['max_depth'] ?? 1} depth',
           _configureCrawler,
         ),
-        const Spacer(),
+        Spacer(),
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: canvas,
             borderRadius: BorderRadius.circular(14),
           ),
-          child: const Row(
+          child: Row(
             children: [
-              Icon(Icons.circle, color: AppColors.mint, size: 9),
+              Icon(Icons.circle, color: ink, size: 9),
               SizedBox(width: 8),
               Text(
                 'Agent faol',
@@ -1292,28 +1283,21 @@ class _HomeScreenState extends State<HomeScreen> {
     String subtitle,
     VoidCallback onTap,
   ) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     leading: Container(
       width: 36,
       height: 36,
       decoration: BoxDecoration(
-        color: AppColors.violetSoft,
+        color: soft,
         borderRadius: BorderRadius.circular(11),
       ),
       child: Icon(icon, color: violet, size: 19),
     ),
     title: Text(
       title,
-      style: const TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w700,
-        color: ink,
-      ),
+      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: ink),
     ),
-    subtitle: Text(
-      subtitle,
-      style: const TextStyle(fontSize: 11, color: muted),
-    ),
+    subtitle: Text(subtitle, style: TextStyle(fontSize: 11, color: muted)),
     onTap: onTap,
   );
 
@@ -1331,13 +1315,13 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(22, 28, 22, 18),
+          padding: EdgeInsets.fromLTRB(22, 28, 22, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               _avatar(),
-              const SizedBox(height: 16),
-              const Text(
+              SizedBox(height: 16),
+              Text(
                 'Bugun qanday yordam beray?',
                 style: TextStyle(
                   fontSize: 22,
@@ -1345,13 +1329,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: ink,
                 ),
               ),
-              const SizedBox(height: 7),
-              const Text(
+              SizedBox(height: 7),
+              Text(
                 'Savol bering yoki yangi doimiy task haqida ayting.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: muted),
               ),
-              const SizedBox(height: 24),
+              SizedBox(height: 24),
               Wrap(
                 alignment: WrapAlignment.center,
                 spacing: 9,
@@ -1392,17 +1376,17 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => _send(prompt),
           borderRadius: BorderRadius.circular(15),
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 215),
-            padding: const EdgeInsets.all(13),
+            constraints: BoxConstraints(maxWidth: 215),
+            padding: EdgeInsets.all(13),
             decoration: BoxDecoration(
-              color: AppColors.white,
+              color: surface,
               borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: AppColors.chipBorder),
+              border: Border.all(color: border),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.ink.withValues(alpha: .035),
+                  color: ink.withValues(alpha: .035),
                   blurRadius: 14,
-                  offset: const Offset(0, 6),
+                  offset: Offset(0, 6),
                 ),
               ],
             ),
@@ -1410,11 +1394,11 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(icon, color: violet, size: 19),
-                const SizedBox(width: 8),
+                SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                       color: ink,
@@ -1430,26 +1414,26 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _messageBubble(_ChatMessage message) {
     final isUser = message.user;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 5, 22, 5),
+      padding: EdgeInsets.fromLTRB(22, 5, 22, 5),
       child: Row(
         mainAxisAlignment: isUser
             ? MainAxisAlignment.end
             : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (!isUser) ...[_avatar(small: true), const SizedBox(width: 9)],
+          if (!isUser) ...[_avatar(small: true), SizedBox(width: 9)],
           Flexible(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+              padding: EdgeInsets.symmetric(horizontal: 15, vertical: 12),
               decoration: BoxDecoration(
-                color: isUser ? violet : AppColors.white,
+                color: isUser ? violet : surface,
                 borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(18),
-                  topRight: const Radius.circular(18),
+                  topLeft: Radius.circular(18),
+                  topRight: Radius.circular(18),
                   bottomLeft: Radius.circular(isUser ? 18 : 4),
                   bottomRight: Radius.circular(isUser ? 4 : 18),
                 ),
-                border: isUser ? null : Border.all(color: AppColors.line),
+                border: isUser ? null : Border.all(color: line),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1457,13 +1441,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(
                     message.text,
                     style: TextStyle(
-                      color: isUser ? AppColors.white : ink,
+                      color: isUser ? onPrimary : ink,
                       height: 1.45,
                       fontSize: 14,
                     ),
                   ),
-                  if (!isUser && message.sources.isNotEmpty) ...[
-                    const SizedBox(height: 10),
+                  if (!isUser &&
+                      message.sources.isNotEmpty &&
+                      !_hasBlock(message.visual, 'source_grid')) ...[
+                    SizedBox(height: 10),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
@@ -1472,12 +1458,12 @@ class _HomeScreenState extends State<HomeScreen> {
                           .map(
                             (source) => ActionChip(
                               visualDensity: VisualDensity.compact,
-                              avatar: const Icon(Icons.link_rounded, size: 14),
+                              avatar: Icon(Icons.link_rounded, size: 14),
                               label: Text(
                                 '${source['title'] ?? 'Manba'}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11),
+                                style: TextStyle(fontSize: 11),
                               ),
                               onPressed: () => _openUrl('${source['url']}'),
                             ),
@@ -1491,16 +1477,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       message.sources.isNotEmpty,
                     ),
                   if (!isUser && message.automation != null) ...[
-                    const SizedBox(height: 12),
+                    SizedBox(height: 12),
                     OutlinedButton.icon(
                       onPressed: () => _confirmMonitoring(message),
-                      icon: const Icon(Icons.schedule_rounded, size: 17),
+                      icon: Icon(Icons.schedule_rounded, size: 17),
                       label: Text(
                         '${message.automation!['label'] ?? 'Monitoring yaratish'}',
                       ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: violet,
-                        side: const BorderSide(color: AppColors.violet),
+                        side: BorderSide(color: violet),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(AppRadius.md),
                         ),
@@ -1516,6 +1502,162 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  bool _hasBlock(Map<String, dynamic>? visual, String type) {
+    final blocks = (visual?['blocks'] as List?) ?? const [];
+    return blocks.any((item) => item is Map && item['type'] == type);
+  }
+
+  String _sourceKindLabel(String kind) {
+    switch (kind) {
+      case 'video':
+        return 'Video';
+      case 'image':
+        return 'Rasm';
+      case 'file':
+        return 'Fayl';
+      case 'audio':
+        return 'Audio';
+      default:
+        return 'Havola';
+    }
+  }
+
+  IconData _sourceKindIcon(String kind) {
+    switch (kind) {
+      case 'video':
+        return Icons.play_circle_fill_rounded;
+      case 'image':
+        return Icons.image_rounded;
+      case 'file':
+        return Icons.insert_drive_file_rounded;
+      case 'audio':
+        return Icons.audiotrack_rounded;
+      default:
+        return Icons.link_rounded;
+    }
+  }
+
+  Widget _sourcePreview(Map<String, dynamic> item) {
+    final kind = '${item['kind'] ?? 'link'}';
+    final thumbnail = '${item['thumbnail'] ?? ''}'.trim();
+    final canPreview =
+        (kind == 'image' || kind == 'video') &&
+        (thumbnail.startsWith('http://') || thumbnail.startsWith('https://'));
+    if (canPreview) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.network(
+              thumbnail,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(
+                color: soft,
+                child: Icon(_sourceKindIcon(kind), color: violet, size: 30),
+              ),
+            ),
+            if (kind == 'video')
+              Align(
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.play_circle_fill_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    return Container(
+      decoration: BoxDecoration(
+        color: kind == 'file' ? const Color(0xfffff3df) : soft,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+      child: Icon(
+        _sourceKindIcon(kind),
+        color: kind == 'file' ? const Color(0xffd9871f) : violet,
+        size: 30,
+      ),
+    );
+  }
+
+  Widget _sourceCard(Map<String, dynamic> item) {
+    final url = '${item['url'] ?? ''}'.trim();
+    final title = '${item['title'] ?? 'Natija'}'.trim();
+    final kind = '${item['kind'] ?? 'link'}';
+    final domain = '${item['domain'] ?? ''}'.trim();
+    final description = '${item['description'] ?? ''}'.trim();
+    final fileName = '${item['file_name'] ?? ''}'.trim();
+    final meta = [
+      _sourceKindLabel(kind),
+      if (domain.isNotEmpty) domain,
+      if (fileName.isNotEmpty) fileName,
+      if ('${item['size'] ?? ''}'.trim().isNotEmpty) '${item['size']}',
+    ].join(' · ');
+    return Padding(
+      padding: EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: surface,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: InkWell(
+          onTap: url.isEmpty ? null : () => _openUrl(url),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          child: Container(
+            padding: EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              border: Border.all(color: border),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(width: 78, height: 62, child: _sourcePreview(item)),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: muted, fontSize: 10),
+                      ),
+                      if (description.isNotEmpty) ...[
+                        SizedBox(height: 3),
+                        Text(
+                          description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: muted, fontSize: 10),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                SizedBox(width: 4),
+                Icon(Icons.open_in_new_rounded, color: muted, size: 17),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   List<Widget> _visualBlocks(Map<String, dynamic> visual, bool hasSources) {
     final blocks =
         (visual['blocks'] as List?)?.whereType<Map>().toList() ?? const [];
@@ -1523,32 +1665,61 @@ class _HomeScreenState extends State<HomeScreen> {
     for (final raw in blocks) {
       final block = Map<String, dynamic>.from(raw);
       final type = block['type'];
-      if (type == 'table') {
+      if (type == 'source_grid' || type == 'media_grid') {
+        final items =
+            (block['items'] as List?)?.whereType<Map>().toList() ?? const [];
+        if (items.isNotEmpty) {
+          widgets.add(
+            Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${block['title'] ?? 'Manbalar'}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: ink,
+                      fontSize: 12,
+                    ),
+                  ),
+                  SizedBox(height: 8),
+                  ...items
+                      .take(18)
+                      .map(
+                        (item) => _sourceCard(Map<String, dynamic>.from(item)),
+                      ),
+                ],
+              ),
+            ),
+          );
+        }
+      } else if (type == 'table') {
         final rows =
             (block['rows'] as List?)?.whereType<Map>().toList() ?? const [];
         widgets.add(
           Padding(
-            padding: const EdgeInsets.only(top: 12),
+            padding: EdgeInsets.only(top: 12),
             child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(10),
+              padding: EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.canvas,
+                color: canvas,
                 borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: AppColors.chipBorder),
+                border: Border.all(color: border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     '${block['title'] ?? 'Natijalar'}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w800,
                       color: ink,
                       fontSize: 12,
                     ),
                   ),
-                  const SizedBox(height: 7),
+                  SizedBox(height: 7),
                   ...rows.take(7).map((rawRow) {
                     final cells =
                         (rawRow['cells'] as List?)
@@ -1556,7 +1727,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             .toList() ??
                         const <String>[];
                     return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      padding: EdgeInsets.symmetric(vertical: 5),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1566,24 +1737,21 @@ class _HomeScreenState extends State<HomeScreen> {
                               cells.isNotEmpty ? cells[0] : 'Manba',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: ink,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          SizedBox(width: 8),
                           Expanded(
                             flex: 2,
                             child: Text(
                               cells.length > 1 ? cells[1] : '',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: muted,
-                              ),
+                              style: TextStyle(fontSize: 10, color: muted),
                             ),
                           ),
                         ],
@@ -1600,14 +1768,14 @@ class _HomeScreenState extends State<HomeScreen> {
             (block['items'] as List?)?.whereType<Map>().toList() ?? const [];
         widgets.add(
           Padding(
-            padding: const EdgeInsets.only(top: 10),
+            padding: EdgeInsets.only(top: 10),
             child: Wrap(
               spacing: 6,
               runSpacing: 6,
               children: items.take(4).map((rawItem) {
                 final item = Map<String, dynamic>.from(rawItem);
                 return ActionChip(
-                  avatar: const Icon(
+                  avatar: Icon(
                     Icons.play_circle_outline_rounded,
                     size: 17,
                     color: violet,
@@ -1616,7 +1784,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     '${item['title'] ?? 'Video'}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11),
+                    style: TextStyle(fontSize: 11),
                   ),
                   onPressed: () => _openUrl('${item['url'] ?? ''}'),
                 );
@@ -1624,24 +1792,26 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         );
-      } else if (type == 'links' && !hasSources) {
+      } else if (type == 'links' &&
+          !hasSources &&
+          !_hasBlock(visual, 'source_grid')) {
         final items =
             (block['items'] as List?)?.whereType<Map>().toList() ?? const [];
         widgets.add(
           Padding(
-            padding: const EdgeInsets.only(top: 10),
+            padding: EdgeInsets.only(top: 10),
             child: Wrap(
               spacing: 6,
               runSpacing: 6,
               children: items.take(6).map((rawItem) {
                 final item = Map<String, dynamic>.from(rawItem);
                 return ActionChip(
-                  avatar: const Icon(Icons.link_rounded, size: 14),
+                  avatar: Icon(Icons.link_rounded, size: 14),
                   label: Text(
                     '${item['title'] ?? 'Manba'}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11),
+                    style: TextStyle(fontSize: 11),
                   ),
                   onPressed: () => _openUrl('${item['url'] ?? ''}'),
                 );
@@ -1663,18 +1833,18 @@ class _HomeScreenState extends State<HomeScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Monitoring yaratilsinmi?'),
+        title: Text('Monitoring yaratilsinmi?'),
         content: Text(
           'Friday bu so‘rovni har $interval soatda qayta bajaradi va yangi natija chiqsa xabar beradi:\n\n$query',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Bekor qilish'),
+            child: Text('Bekor qilish'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Tasdiqlash'),
+            child: Text('Tasdiqlash'),
           ),
         ],
       ),
@@ -1687,9 +1857,8 @@ class _HomeScreenState extends State<HomeScreen> {
       await _saveChats();
       await refresh();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Monitoring task yaratildi')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Monitoring task yaratildi')));
       }
     } catch (error) {
       if (mounted)
@@ -1706,69 +1875,74 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _composer() => SafeArea(
     top: false,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: AppColors.border),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: .035),
-              blurRadius: 16,
-              offset: const Offset(0, 5),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: TextField(
-                controller: composer,
-                minLines: 1,
-                maxLines: 5,
-                textInputAction: TextInputAction.newline,
-                decoration: const InputDecoration(
-                  hintText: 'Fridayga yozing...',
-                  border: InputBorder.none,
-                  filled: false,
-                  contentPadding: EdgeInsets.fromLTRB(17, 13, 8, 13),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 14),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 920),
+          child: Container(
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .035),
+                  blurRadius: 16,
+                  offset: Offset(0, 5),
                 ),
-                onSubmitted: (_) => _send(),
-              ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.only(right: 6, bottom: 6),
-              child: IconButton.filled(
-                onPressed: sending ? null : () => _send(),
-                icon: AnimatedSwitcher(
-                  duration: AppMotion.fast,
-                  transitionBuilder: (child, animation) =>
-                      ScaleTransition(scale: animation, child: child),
-                  child: sending
-                      ? const SizedBox(
-                          key: ValueKey('sending'),
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColors.white,
-                          ),
-                        )
-                      : const Icon(
-                          Icons.arrow_upward_rounded,
-                          key: ValueKey('send'),
-                          size: 19,
-                        ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: composer,
+                    minLines: 1,
+                    maxLines: 5,
+                    textInputAction: TextInputAction.newline,
+                    decoration: InputDecoration(
+                      hintText: 'Fridayga yozing...',
+                      border: InputBorder.none,
+                      filled: false,
+                      contentPadding: EdgeInsets.fromLTRB(17, 13, 8, 13),
+                    ),
+                    onSubmitted: (_) => _send(),
+                  ),
                 ),
-                style: IconButton.styleFrom(
-                  backgroundColor: violet,
-                  foregroundColor: AppColors.white,
+                Padding(
+                  padding: EdgeInsets.only(right: 6, bottom: 6),
+                  child: IconButton.filled(
+                    onPressed: sending ? null : () => _send(),
+                    icon: AnimatedSwitcher(
+                      duration: AppMotion.fast,
+                      transitionBuilder: (child, animation) =>
+                          ScaleTransition(scale: animation, child: child),
+                      child: sending
+                          ? SizedBox(
+                              key: ValueKey('sending'),
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: onPrimary,
+                              ),
+                            )
+                          : Icon(
+                              Icons.arrow_upward_rounded,
+                              key: ValueKey('send'),
+                              size: 19,
+                            ),
+                    ),
+                    style: IconButton.styleFrom(
+                      backgroundColor: violet,
+                      foregroundColor: onPrimary,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     ),
@@ -1778,17 +1952,17 @@ class _HomeScreenState extends State<HomeScreen> {
     children: [
       Container(
         height: 64,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: const BoxDecoration(
-          color: AppColors.white,
-          border: Border(bottom: BorderSide(color: AppColors.line)),
+        padding: EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: surface,
+          border: Border(bottom: BorderSide(color: line)),
         ),
         child: Row(
           children: [
             if (!wide)
               Builder(
                 builder: (inner) => IconButton(
-                  icon: const Icon(Icons.menu_rounded, color: muted),
+                  icon: Icon(Icons.menu_rounded, color: muted),
                   onPressed: () => Scaffold.of(inner).openDrawer(),
                 ),
               ),
@@ -1799,7 +1973,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   opacity: animation,
                   child: SlideTransition(
                     position: Tween<Offset>(
-                      begin: const Offset(0, .15),
+                      begin: Offset(0, .15),
                       end: Offset.zero,
                     ).animate(animation),
                     child: child,
@@ -1810,38 +1984,45 @@ class _HomeScreenState extends State<HomeScreen> {
                   key: ValueKey(current.id),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: ink,
-                  ),
+                  style: TextStyle(fontWeight: FontWeight.w700, color: ink),
                 ),
               ),
             ),
             if (loading)
-              const SizedBox(
+              SizedBox(
                 width: 18,
                 height: 18,
                 child: CircularProgressIndicator(strokeWidth: 2, color: violet),
               ),
-            if (!wide)
-              Builder(
-                builder: (inner) => IconButton(
-                  icon: const Icon(Icons.tune_rounded, color: muted),
-                  onPressed: () => Scaffold.of(inner).openEndDrawer(),
-                ),
+            IconButton(
+              tooltip: widget.isDark ? 'Oq theme' : 'Qora theme',
+              icon: Icon(
+                widget.isDark
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined,
+                color: muted,
               ),
+              onPressed: widget.onToggleTheme,
+            ),
+            Builder(
+              builder: (inner) => IconButton(
+                tooltip: 'Boshqaruv',
+                icon: Icon(Icons.tune_rounded, color: muted),
+                onPressed: () => Scaffold.of(inner).openEndDrawer(),
+              ),
+            ),
           ],
         ),
       ),
       if (error != null)
         Container(
           width: double.infinity,
-          color: AppColors.dangerSoft,
-          padding: const EdgeInsets.all(10),
+          color: dangerSoft,
+          padding: EdgeInsets.all(10),
           child: Text(
             error!,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.danger, fontSize: 12),
+            style: TextStyle(color: danger, fontSize: 12),
           ),
         ),
       if (current.messages.isEmpty)
@@ -1849,13 +2030,18 @@ class _HomeScreenState extends State<HomeScreen> {
       else
         Expanded(
           child: ListView.builder(
-            padding: const EdgeInsets.symmetric(vertical: 14),
+            padding: EdgeInsets.symmetric(vertical: 14),
             itemCount: current.messages.length,
-            itemBuilder: (_, index) => _AnimatedMessage(
-              key: ValueKey(
-                '${current.id}-${current.messages[index].text}-$index',
+            itemBuilder: (_, index) => Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 920),
+                child: _AnimatedMessage(
+                  key: ValueKey(
+                    '${current.id}-${current.messages[index].text}-$index',
+                  ),
+                  child: _messageBubble(current.messages[index]),
+                ),
               ),
-              child: _messageBubble(current.messages[index]),
             ),
           ),
         ),
@@ -1869,14 +2055,13 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: canvas,
       drawer: wide ? null : Drawer(child: _chatSidebar()),
-      endDrawer: wide ? null : Drawer(child: _settingsSidebar()),
+      endDrawer: Drawer(child: _settingsSidebar()),
       body: SafeArea(
         child: wide
             ? Row(
                 children: [
-                  SizedBox(width: 248, child: _chatSidebar()),
+                  SizedBox(width: 232, child: _chatSidebar()),
                   Expanded(child: _chatArea(true)),
-                  SizedBox(width: 264, child: _settingsSidebar()),
                 ],
               )
             : _chatArea(false),

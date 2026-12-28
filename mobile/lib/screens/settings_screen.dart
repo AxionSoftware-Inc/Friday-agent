@@ -3,7 +3,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
 import '../services/api_client.dart';
-import '../theme/app_theme.dart';
 
 /// The single settings surface for the app. Device-only preferences stay in
 /// SharedPreferences; crawler/token values are validated and persisted by the
@@ -162,9 +161,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
-                const Text(
+                Text(
                   'Qiymatlar serverda tekshiriladi. Noto‘g‘ri qiymat saqlanmaydi.',
-                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -301,7 +303,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           Row(
             children: [
-              Icon(icon, color: AppColors.violet),
+              Icon(icon, color: Theme.of(context).colorScheme.primary),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -316,8 +318,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     Text(
                       subtitle,
-                      style: const TextStyle(
-                        color: AppColors.muted,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                         fontSize: 12,
                       ),
                     ),
@@ -337,7 +339,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     return SafeArea(
       child: Scaffold(
-        backgroundColor: AppColors.canvas,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
           title: const Text('Sozlamalar'),
           actions: [

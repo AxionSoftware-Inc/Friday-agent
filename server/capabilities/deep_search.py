@@ -60,7 +60,10 @@ def _analyze_pages(pages, query: str, objective: str, fields: str, owner: str, t
         'birlashtiring. Faqat quyidagi JSON formatini qaytaring: '
         '{"summary":"qisqa xulosa","items":[{"title":"...","organization":"...",'
         '"date":"...","location":"...","price":"...","status":"...",'
-        '"description":"...","url":"..."}]}. Nomaʼlum maydonni bo‘sh qoldiring. '
+            '"description":"...","url":"...","media_type":"link|video|image|file|audio",'
+            '"thumbnail":"","image_url":"","mime_type":"","file_name":"","file_size":""}]}.'
+            ' Nomaʼlum maydonni bo‘sh qoldiring. Media URL yoki thumbnail faqat sahifada aniq '
+            'ko‘rsatilgan bo‘lsa qaytaring. '
         'So‘rov: ' + query + '\n\n' + _evidence(pages)
     )
     raw, _ = call_gemini(

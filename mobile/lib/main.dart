@@ -39,8 +39,39 @@ Future<void> main() async {
   runApp(const AgentApp());
 }
 
-class AgentApp extends StatelessWidget {
+class AgentApp extends StatefulWidget {
   const AgentApp({super.key});
+
+  @override
+  State<AgentApp> createState() => _AgentAppState();
+}
+
+class _AgentAppState extends State<AgentApp> {
+  ThemeMode themeMode = ThemeMode.light;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTheme();
+  }
+
+  Future<void> _loadTheme() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getBool('dark_theme') ?? false;
+    if (mounted) {
+      setState(() => themeMode = saved ? ThemeMode.dark : ThemeMode.light);
+    }
+  }
+
+  Future<void> _toggleTheme() async {
+    setState(() {
+      themeMode = themeMode == ThemeMode.dark
+          ? ThemeMode.light
+          : ThemeMode.dark;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('dark_theme', themeMode == ThemeMode.dark);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +79,12 @@ class AgentApp extends StatelessWidget {
       title: 'Shaxsiy agent',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: const HomeScreen(),
+      darkTheme: AppTheme.dark,
+      themeMode: themeMode,
+      home: HomeScreen(
+        isDark: themeMode == ThemeMode.dark,
+        onToggleTheme: _toggleTheme,
+      ),
     );
   }
 }
